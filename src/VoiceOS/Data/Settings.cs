@@ -14,6 +14,12 @@ public sealed class Settings
     public string Language { get; set; } = "auto";
     public string Model { get; set; } = "ggml-large-v3-turbo.bin";
 
+    /// <summary>
+    /// WASAPI endpoint id of the chosen microphone. Empty means "use whatever
+    /// Windows considers the default", which is what most people want.
+    /// </summary>
+    public string InputDeviceId { get; set; } = "";
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -52,6 +58,7 @@ public sealed class Settings
                     if (!Enum.IsDefined(loaded.Hotkey)) loaded.Hotkey = HotkeyChoice.RightAlt;
                     if (string.IsNullOrWhiteSpace(loaded.Language)) loaded.Language = "auto";
                     if (string.IsNullOrWhiteSpace(loaded.Model)) loaded.Model = "ggml-large-v3-turbo.bin";
+                    loaded.InputDeviceId ??= "";
                     return loaded;
                 }
             }

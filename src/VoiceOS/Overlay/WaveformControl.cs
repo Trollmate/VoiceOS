@@ -27,14 +27,13 @@ public sealed class WaveformControl : Control
     }
 
     /// <summary>
-    /// Shifts a new level in from the right. Applies the same perceptual boost
-    /// as the macOS build: mic RMS for speech sits around 0.01-0.2.
+    /// Shifts a new bar height in from the right. The value is already
+    /// normalised to 0..1 by <see cref="Audio.LevelMeter"/>.
     /// </summary>
-    public void PushLevel(float raw)
+    public void PushLevel(float level)
     {
-        var boosted = (float)Math.Min(1.0, Math.Pow(raw * 14.0, 0.7));
         Array.Copy(_levels, 1, _levels, 0, BarCount - 1);
-        _levels[BarCount - 1] = boosted;
+        _levels[BarCount - 1] = Math.Clamp(level, 0f, 1f);
         InvalidateVisual();
     }
 

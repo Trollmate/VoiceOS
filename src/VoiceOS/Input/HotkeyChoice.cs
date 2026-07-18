@@ -11,7 +11,8 @@ public enum HotkeyChoice
     LeftAlt,
     RightControl,
     RightShift,
-    CapsLock
+    CapsLock,
+    NumpadPlus
 }
 
 public static class HotkeyChoiceExtensions
@@ -24,6 +25,7 @@ public static class HotkeyChoiceExtensions
         HotkeyChoice.RightControl => 0xA3,  // VK_RCONTROL
         HotkeyChoice.RightShift => 0xA1,    // VK_RSHIFT
         HotkeyChoice.CapsLock => 0x14,      // VK_CAPITAL
+        HotkeyChoice.NumpadPlus => 0x6B,    // VK_ADD
         _ => 0xA5
     };
 
@@ -34,14 +36,16 @@ public static class HotkeyChoiceExtensions
         HotkeyChoice.RightControl => "Right Ctrl",
         HotkeyChoice.RightShift => "Right Shift",
         HotkeyChoice.CapsLock => "Caps Lock",
+        HotkeyChoice.NumpadPlus => "Numpad +",
         _ => choice.ToString()
     };
 
     /// <summary>
     /// Whether the key must be swallowed while dictating so it does not reach
     /// the focused application. Right Alt doubles as AltGr on many non-US
-    /// layouts and Caps Lock would toggle on every dictation.
+    /// layouts, Caps Lock would toggle on every dictation, and Numpad + is a
+    /// printing key that would otherwise type a "+" into the target app.
     /// </summary>
     public static bool ShouldSuppress(this HotkeyChoice choice) =>
-        choice is HotkeyChoice.RightAlt or HotkeyChoice.CapsLock;
+        choice is HotkeyChoice.RightAlt or HotkeyChoice.CapsLock or HotkeyChoice.NumpadPlus;
 }

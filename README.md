@@ -20,6 +20,14 @@ and the same dictation flow.
 Right-click the tray icon to change the push-to-talk key, pick a language, or
 open the dashboard.
 
+Available push-to-talk keys: Right Alt (default), Left Alt, Right Ctrl,
+Right Shift, Caps Lock, Numpad +. Keys that would otherwise type or toggle
+something — Right Alt, Caps Lock, Numpad + — are swallowed while VoiceOS is
+running, so they no longer perform their normal function.
+
+Pick your microphone under **Dashboard → Settings → Input device**. It defaults
+to whatever Windows considers the default.
+
 ## Setup
 
 Requires Windows 10/11 x64 and the [.NET 10 SDK](https://dotnet.microsoft.com/download)
@@ -76,7 +84,7 @@ Pick one in the dashboard, then re-run `setup.ps1` to download it.
 
 - **No Fn key option.** On Windows the Fn key is handled in keyboard firmware and
   never reaches the OS, so it can't be hooked. Right Alt is the default; Left
-  Alt, Right Ctrl, Right Shift, and Caps Lock are also available.
+  Alt, Right Ctrl, Right Shift, Caps Lock, and Numpad + are also available.
 - **Right Alt is swallowed while VoiceOS runs.** On layouts where Right Alt is
   AltGr, that means AltGr won't type special characters. Switch the push-to-talk
   key to Right Ctrl if you need AltGr.

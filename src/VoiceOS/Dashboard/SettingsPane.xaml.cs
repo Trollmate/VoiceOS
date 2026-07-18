@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using VoiceOS.Audio;
 using VoiceOS.Data;
 using VoiceOS.Input;
 using VoiceOS.Tray;
@@ -39,6 +40,8 @@ public partial class SettingsPane : UserControl
         HotkeyBox.ItemsSource = Enum.GetValues<HotkeyChoice>().Select(c => c.Label()).ToList();
         HotkeyBox.SelectedIndex = Array.IndexOf(Enum.GetValues<HotkeyChoice>(), Settings.Current.Hotkey);
 
+        LoadDevices();
+
         LanguageBox.ItemsSource = TrayIconController.Languages.Select(l => l.Title).ToList();
         LanguageBox.SelectedIndex = Math.Max(0,
             Array.FindIndex(TrayIconController.Languages, l => l.Code == Settings.Current.Language));
@@ -51,6 +54,52 @@ public partial class SettingsPane : UserControl
 
         UpdateRuntimeStatus();
 
+        _loading = false;
+    }
+
+    /// <summary>
+    /// Fills the device list. If the saved device is gone (unplugged since it
+    /// was chosen) the selection falls back to "System default" and says so,
+    /// rather than silently pointing at nothing.
+    /// </summary>
+    private void LoadDevices()
+    {
+        var devices = AudioDevices.List();
+        DeviceBox.ItemsSource = devices;
+        DeviceBox.DisplayMemberPath = nameof(AudioInputDevice.Name);
+
+        var savedId = Settings.Current.InputDeviceId;
+        var index = devices.FindIndex(d => d.Id == savedId);
+
+        if (index < 0)
+        {
+            DeviceCaption.Text = "Previously selected microphone is unavailable — using the system default.";
+            DeviceBox.SelectedIndex = 0;
+            return;
+        }
+
+        DeviceBox.SelectedIndex = index;
+        DeviceCaption.Text = devices.Count > 1
+            ? "Which microphone to record from."
+            : "Only one microphone detected.";
+    }
+
+    private void OnDeviceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || DeviceBox.SelectedItem is not AudioInputDevice device) return;
+
+        Settings.Current.InputDeviceId = device.Id;
+        Settings.Current.Save();
+
+        DeviceCaption.Text = device.IsSystemDefault
+            ? "Following the Windows default microphone."
+            : $"Recording from {device.Name}.";
+    }
+
+    private void OnRefreshDevices(object sender, RoutedEventArgs e)
+    {
+        _loading = true;
+        LoadDevices();
         _loading = false;
     }
 

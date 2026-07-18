@@ -5,36 +5,54 @@ using VoiceOS.Data;
 namespace VoiceOS.Audio;
 
 /// <summary>
-/// Records the default microphone via WASAPI, resamples to 16 kHz mono float32,
-/// and reports live RMS levels for the waveform overlay.
+/// Records the selected microphone via WASAPI, resamples to 16 kHz mono float32,
+/// and reports live levels for the waveform overlay.
 /// Windows port of AudioRecorder.swift.
 /// </summary>
 public sealed class AudioRecorder : IDisposable
 {
-    /// <summary>Raised per capture buffer with the raw RMS level (0..1).</summary>
+    /// <summary>Raised with a normalised bar height, 0..1, several times per buffer.</summary>
     public event Action<float>? Level;
+
+    /// <summary>
+    /// Waveform update granularity. WASAPI hands us ~100 ms buffers; emitting one
+    /// level each would move the 26-bar waveform at 10 bars/second, taking 2.6 s
+    /// to fill. Splitting each buffer into 25 ms chunks gives ~40 updates/second,
+    /// so the waveform tracks speech closely.
+    /// </summary>
+    private const int ChunkSamples = ResamplePipeline.TargetSampleRate / 40; // 400 samples = 25 ms
 
     private WasapiCapture? _capture;
     private ResamplePipeline? _pipeline;
+    private readonly LevelMeter _meter = new();
     private readonly List<float> _samples = [];
+
+    /// <summary>Samples converted but not yet emitted as a level chunk.</summary>
+    private readonly List<float> _pendingLevelSamples = [];
+
     private readonly object _gate = new();
     private volatile bool _isRecording;
 
     public bool IsRecording => _isRecording;
 
+    /// <summary>Friendly name of the device in use, for logs and errors.</summary>
+    public string? CurrentDeviceName { get; private set; }
+
     public void Start()
     {
         if (_isRecording) return;
 
-        lock (_gate) _samples.Clear();
+        lock (_gate)
+        {
+            _samples.Clear();
+            _pendingLevelSamples.Clear();
+        }
+        _meter.Reset();
 
         using var enumerator = new MMDeviceEnumerator();
-        if (!enumerator.HasDefaultAudioEndpoint(DataFlow.Capture, Role.Communications))
-        {
-            throw new InvalidOperationException("No microphone found.");
-        }
+        var device = AudioDevices.Resolve(enumerator);
+        CurrentDeviceName = device.FriendlyName;
 
-        var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
         _capture = new WasapiCapture(device) { ShareMode = AudioClientShareMode.Shared };
         _pipeline = new ResamplePipeline(_capture.WaveFormat);
 
@@ -43,6 +61,8 @@ public sealed class AudioRecorder : IDisposable
 
         _capture.StartRecording();
         _isRecording = true;
+
+        Log.Write($"Recording from \"{CurrentDeviceName}\" at {_capture.WaveFormat}");
     }
 
     /// <summary>Stops recording and returns everything captured, 16 kHz mono.</summary>
@@ -65,6 +85,7 @@ public sealed class AudioRecorder : IDisposable
             _pipeline?.DrainInto(_samples);
             var result = _samples.ToArray();
             _samples.Clear();
+            _pendingLevelSamples.Clear();
             return result;
         }
     }
@@ -73,50 +94,50 @@ public sealed class AudioRecorder : IDisposable
     {
         if (e.BytesRecorded == 0 || _pipeline == null) return;
 
-        PublishLevel(e.Buffer, e.BytesRecorded);
+        // Levels are derived from the converted mono stream rather than the raw
+        // capture buffer. That keeps one decode path instead of two, and avoids
+        // averaging a stereo endpoint whose second channel is often silent -
+        // which halved the reading and left the waveform flat.
+        float[] fresh;
 
         lock (_gate)
         {
+            var before = _samples.Count;
             _pipeline.Write(e.Buffer, 0, e.BytesRecorded);
             _pipeline.DrainInto(_samples);
+
+            var added = _samples.Count - before;
+            if (added <= 0) return;
+
+            fresh = new float[added];
+            _samples.CopyTo(before, fresh, 0, added);
         }
+
+        PublishLevels(fresh);
     }
 
-    /// <summary>RMS of the incoming buffer, decoded per the capture format.</summary>
-    private void PublishLevel(byte[] buffer, int bytes)
+    /// <summary>Emits one level per 25 ms chunk, carrying the remainder forward.</summary>
+    private void PublishLevels(float[] fresh)
     {
         var handler = Level;
-        if (handler == null || _capture == null) return;
+        if (handler == null) return;
 
-        var format = _capture.WaveFormat;
-        double sum = 0;
-        var count = 0;
+        List<float[]> chunks = [];
 
-        if (format.Encoding == WaveFormatEncoding.IeeeFloat && format.BitsPerSample == 32)
+        lock (_gate)
         {
-            for (var i = 0; i + 4 <= bytes; i += 4)
+            _pendingLevelSamples.AddRange(fresh);
+
+            while (_pendingLevelSamples.Count >= ChunkSamples)
             {
-                var v = BitConverter.ToSingle(buffer, i);
-                sum += v * v;
-                count++;
+                var chunk = new float[ChunkSamples];
+                _pendingLevelSamples.CopyTo(0, chunk, 0, ChunkSamples);
+                _pendingLevelSamples.RemoveRange(0, ChunkSamples);
+                chunks.Add(chunk);
             }
         }
-        else if (format.BitsPerSample == 16)
-        {
-            for (var i = 0; i + 2 <= bytes; i += 2)
-            {
-                var v = BitConverter.ToInt16(buffer, i) / 32768f;
-                sum += v * v;
-                count++;
-            }
-        }
-        else
-        {
-            return;
-        }
 
-        if (count == 0) return;
-        handler((float)Math.Sqrt(sum / count));
+        foreach (var chunk in chunks) handler(_meter.Process(chunk));
     }
 
     private void OnRecordingStopped(object? sender, StoppedEventArgs e)

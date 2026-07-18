@@ -26,6 +26,23 @@
 
                     <Grid Margin="16,12">
                         <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Input device" FontSize="13" FontWeight="Medium" />
+                            <TextBlock x:Name="DeviceCaption" FontSize="11"
+                                       Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                    VerticalAlignment="Center">
+                            <ComboBox x:Name="DeviceBox" Width="230"
+                                      SelectionChanged="OnDeviceChanged" />
+                            <Button Content="Refresh" Margin="8,0,0,0" Padding="10,5"
+                                    Click="OnRefreshDevices" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
+                    <Grid Margin="16,12">
+                        <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Language" FontSize="13" FontWeight="Medium" />
                             <TextBlock Text="Auto-detect works well; pick one to force it."
                                        FontSize="11" Foreground="{StaticResource TextSecondary}"
