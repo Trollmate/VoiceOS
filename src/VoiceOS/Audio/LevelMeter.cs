@@ -32,7 +32,7 @@ public sealed class LevelMeter
     /// <summary>Loudest reference, so a single clip doesn't flatten everything after it.</summary>
     private const double MaximumReference = 0.5;
 
-    /// <summary>Per-chunk decay. At ~40 chunks/second the peak halves in about 0.6 s.</summary>
+    /// <summary>Per-chunk decay. At 20 chunks/second the peak halves in about 1.1 s.</summary>
     private const double PeakDecay = 0.97;
 
     /// <summary>Curve shape. Below 1 lifts quiet speech into visible range.</summary>

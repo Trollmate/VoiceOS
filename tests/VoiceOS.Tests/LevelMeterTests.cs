@@ -75,7 +75,7 @@ public class LevelMeterTests
         var meter = new LevelMeter();
         meter.Process(Tone(0.4f));
 
-        // Two seconds of silence at 40 chunks/second.
+        // Four seconds of silence at 20 chunks/second.
         for (var i = 0; i < 80; i++) meter.Process(new float[400]);
 
         // Quiet speech afterwards should read high again, not stay crushed.

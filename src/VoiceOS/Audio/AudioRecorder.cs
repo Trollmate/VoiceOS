@@ -17,10 +17,11 @@ public sealed class AudioRecorder : IDisposable
     /// <summary>
     /// Waveform update granularity. WASAPI hands us ~100 ms buffers; emitting one
     /// level each would move the 26-bar waveform at 10 bars/second, taking 2.6 s
-    /// to fill. Splitting each buffer into 25 ms chunks gives ~40 updates/second,
-    /// so the waveform tracks speech closely.
+    /// to fill. Splitting each buffer into 50 ms chunks gives 20 updates/second,
+    /// so the 26 bars traverse in about 1.3 s - lively enough to track speech
+    /// without the frantic scroll a shorter chunk produces.
     /// </summary>
-    private const int ChunkSamples = ResamplePipeline.TargetSampleRate / 40; // 400 samples = 25 ms
+    private const int ChunkSamples = ResamplePipeline.TargetSampleRate / 20; // 800 samples = 50 ms
 
     private WasapiCapture? _capture;
     private ResamplePipeline? _pipeline;
