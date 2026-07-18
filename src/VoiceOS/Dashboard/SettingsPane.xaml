@@ -1,0 +1,118 @@
+<UserControl x:Class="VoiceOS.Dashboard.SettingsPane"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="Segoe UI Variable Text, Segoe UI">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="30" MaxWidth="640" HorizontalAlignment="Left">
+
+            <TextBlock Text="Settings" Style="{StaticResource PaneTitle}" Margin="0,4,0,24" />
+
+            <!-- Dictation -->
+            <TextBlock Text="DICTATION" Style="{StaticResource SectionLabel}" Margin="4,0,0,8" />
+            <Border Style="{StaticResource Card}" Margin="0,0,0,24">
+                <StackPanel>
+                    <Grid Margin="16,12">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Push-to-talk key" FontSize="13" FontWeight="Medium" />
+                            <TextBlock Text="Hold this key anywhere to dictate. Release to insert."
+                                       FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ComboBox x:Name="HotkeyBox" Width="190" HorizontalAlignment="Right"
+                                  VerticalAlignment="Center" SelectionChanged="OnHotkeyChanged" />
+                    </Grid>
+
+                    <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
+                    <Grid Margin="16,12">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Language" FontSize="13" FontWeight="Medium" />
+                            <TextBlock Text="Auto-detect works well; pick one to force it."
+                                       FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ComboBox x:Name="LanguageBox" Width="190" HorizontalAlignment="Right"
+                                  VerticalAlignment="Center" SelectionChanged="OnLanguageChanged" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Model -->
+            <TextBlock Text="MODEL" Style="{StaticResource SectionLabel}" Margin="4,0,0,8" />
+            <Border Style="{StaticResource Card}" Margin="0,0,0,24">
+                <StackPanel>
+                    <Grid Margin="16,12">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Whisper model" FontSize="13" FontWeight="Medium" />
+                            <TextBlock x:Name="ModelCaption" FontSize="11"
+                                       Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ComboBox x:Name="ModelBox" Width="230" HorizontalAlignment="Right"
+                                  VerticalAlignment="Center" SelectionChanged="OnModelChanged" />
+                    </Grid>
+
+                    <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
+                    <Grid Margin="16,12">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Runtime" FontSize="13" FontWeight="Medium" />
+                            <TextBlock x:Name="RuntimeStatus" FontSize="11"
+                                       Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button Content="Open folder" HorizontalAlignment="Right"
+                                VerticalAlignment="Center" Click="OnOpenRuntimeFolder" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- System -->
+            <TextBlock Text="SYSTEM" Style="{StaticResource SectionLabel}" Margin="4,0,0,8" />
+            <Border Style="{StaticResource Card}" Margin="0,0,0,24">
+                <StackPanel>
+                    <Grid Margin="16,12">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Microphone access" FontSize="13" FontWeight="Medium" />
+                            <TextBlock Text="Windows must allow desktop apps to use the microphone."
+                                       FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button Content="Open Settings…" HorizontalAlignment="Right"
+                                VerticalAlignment="Center" Click="OnOpenMicSettings" />
+                    </Grid>
+
+                    <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
+                    <Grid Margin="16,12">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Start with Windows" FontSize="13" FontWeight="Medium" />
+                            <TextBlock Text="Launch VoiceOS automatically when you sign in."
+                                       FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                        <CheckBox x:Name="StartupCheck" HorizontalAlignment="Right"
+                                  VerticalAlignment="Center" Click="OnStartupToggled"
+                                  Foreground="{StaticResource TextPrimary}" />
+                    </Grid>
+
+                    <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
+                    <Grid Margin="16,12">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Log file" FontSize="13" FontWeight="Medium" />
+                            <TextBlock Text="Diagnostics for when something goes wrong."
+                                       FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button Content="Open log" HorizontalAlignment="Right"
+                                VerticalAlignment="Center" Click="OnOpenLog" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="VoiceOS · on-device transcription with whisper.cpp"
+                       FontSize="11" Foreground="{StaticResource TextTertiary}"
+                       HorizontalAlignment="Center" Margin="0,8,0,0" />
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

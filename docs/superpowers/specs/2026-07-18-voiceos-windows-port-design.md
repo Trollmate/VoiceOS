@@ -16,7 +16,7 @@ dashboard with statistics, history, file transcription, and settings.
 
 ## Stack
 
-- **.NET 9, WPF, C#** — published self-contained x64.
+- **.NET 10, WPF, C#** — published self-contained x64.
 - **NAudio** — WASAPI microphone capture and Media Foundation file decoding.
 - **whisper.cpp** — official prebuilt CUDA win-x64 release binaries, invoked as a
   subprocess (`whisper-cli.exe`), exactly as the macOS app does.
