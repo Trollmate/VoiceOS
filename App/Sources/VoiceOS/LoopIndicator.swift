@@ -163,7 +163,12 @@ struct LoopIndicatorView: View {
     /// It is also the only motion left in the bubble, which makes it the thing
     /// that proves the loop has not quietly died. Faster while transcribing
     /// than while waiting on a reply, and never stopped while a mode is on.
-    private var spin: Double { model.state == .thinking ? -38 : -20 }
+    ///
+    /// Expressed as seconds per turn rather than as a rate, because a turn is
+    /// what you actually watch for.
+    private var secondsPerTurn: Double { model.state == .thinking ? 2.1 : 4.0 }
+
+    private var spin: Double { 360 / secondsPerTurn }
 
     private var width: CGFloat {
         switch model.flash {
