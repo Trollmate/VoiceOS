@@ -155,9 +155,11 @@ struct LoopIndicatorView: View {
     /// main event.
     private var bubbleSize: CGFloat { 30 }
 
-    /// Turns faster while transcribing than while waiting on a reply, but never
-    /// stops while a mode is on — that is what makes a stall visible.
-    private var period: Double { model.state == .thinking ? 1.1 : 2.2 }
+    /// How fast the spectrum travels the rim, in degrees per second. Faster
+    /// while transcribing than while waiting on a reply, but never stopped
+    /// while a mode is on — a rim that stops turning is what makes a stall
+    /// visible now that the comet is gone.
+    private var spin: Double { model.state == .thinking ? 26 : 14 }
 
     private var width: CGFloat {
         switch model.flash {
@@ -183,7 +185,7 @@ struct LoopIndicatorView: View {
                    specular: 0.9,
                    wobble: 0,
                    glow: breathing ? 0.95 : 0.62,
-                   spin: 14)
+                   spin: spin)
     }
 
     var body: some View {
@@ -196,11 +198,6 @@ struct LoopIndicatorView: View {
                 LiquidGlassOrb(size: bubbleSize, style: glassStyle)
                     .animation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true),
                                value: breathing)
-
-                // The comet stays outside the glass and stays crisp. It is the
-                // signal that the loop is alive, so it is the one thing here
-                // that must never be softened for the sake of the look.
-                comet
             } else {
                 // The dictation pill's treatment, unchanged: opaque near-black
                 // centre, a black shadow for depth, an accent shadow for the glow.
@@ -237,46 +234,6 @@ struct LoopIndicatorView: View {
         }
         .animation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true), value: breathing)
         .allowsHitTesting(false)
-    }
-
-    /// A single bright arc travelling the rim.
-    ///
-    /// The choppiness came from animating the gradient's own angle: SwiftUI had
-    /// to rebuild the gradient, and two blurred strokes on top of it, on every
-    /// frame. This draws the arc once and rotates it, which is a transform the
-    /// GPU does, and drives it from the display link so it cannot stutter
-    /// between animation cycles.
-    private var comet: some View {
-        TimelineView(.animation) { timeline in
-            let seconds = timeline.date.timeIntervalSinceReferenceDate
-            let turn = (seconds.truncatingRemainder(dividingBy: period)) / period
-
-            ZStack {
-                arc(lineWidth: 1.4, opacity: 1.0)
-                arc(lineWidth: 2.2, opacity: 0.55).blur(radius: 2.5)
-            }
-            .rotationEffect(.degrees(turn * 360))
-        }
-        .frame(width: bubbleSize, height: bubbleSize)
-        .allowsHitTesting(false)
-    }
-
-    private func arc(lineWidth: CGFloat, opacity: Double) -> some View {
-        Circle()
-            .strokeBorder(
-                AngularGradient(
-                    gradient: Gradient(stops: [
-                        .init(color: .clear, location: 0.00),
-                        .init(color: tint.opacity(0.25 * opacity), location: 0.16),
-                        .init(color: tint.opacity(0.95 * opacity), location: 0.27),
-                        .init(color: .white.opacity(0.95 * opacity), location: 0.30),
-                        .init(color: .clear, location: 0.33),
-                        .init(color: .clear, location: 1.00),
-                    ]),
-                    center: .center
-                ),
-                lineWidth: lineWidth
-            )
     }
 
     @ViewBuilder
