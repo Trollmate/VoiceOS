@@ -1,0 +1,14 @@
+# Build output
+.build/
+VoiceOS.app/
+*.metallib
+
+# Vendored upstream, cloned separately and carrying its own history
+whisper.cpp/
+
+# Speech models, ~141 MB and fetched rather than authored
+models/
+
+# Tooling state
+.impeccable/
+.DS_Store

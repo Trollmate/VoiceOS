@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(sw_vers -productVersion)",
+      "Bash(swift --version)",
+      "Bash(brew install *)",
+      "Bash(git clone *)",
+      "Bash(curl -sL -o /Users/habibiblocksberg/Documents/Claude/VoiceOS/models/ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin)",
+      "Bash(/opt/homebrew/bin/cmake -B build -DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release)",
+      "Bash(/opt/homebrew/bin/cmake --build build --config Release -j 8 --target whisper-cli)",
+      "Bash(swift build *)",
+      "Bash(./whisper.cpp/build/bin/whisper-cli -m models/ggml-base.bin -f whisper.cpp/samples/jfk.wav -l auto --no-timestamps --no-prints)",
+      "Bash(chmod +x /Users/habibiblocksberg/Documents/Claude/VoiceOS/build_app.sh)",
+      "Bash(/Users/habibiblocksberg/Documents/Claude/VoiceOS/build_app.sh)",
+      "Bash(open /Users/habibiblocksberg/Documents/Claude/VoiceOS/VoiceOS.app)",
+      "Bash(xattr VoiceOS.app)",
+      "Bash(spctl -a -vvv VoiceOS.app)",
+      "Bash(codesign -dv VoiceOS.app)",
+      "Bash(swift make_icon.swift VoiceOS.iconset)",
+      "Bash(iconutil -c icns VoiceOS.iconset -o AppIcon.icns)",
+      "Bash(pkill -f VoiceOS.app/Contents/MacOS/VoiceOS)",
+      "Bash(rm -rf /Applications/VoiceOS.app)",
+      "Bash(cp -R /Users/habibiblocksberg/Documents/Claude/VoiceOS/VoiceOS.app /Applications/VoiceOS.app)",
+      "Bash(codesign --force --deep -s - /Applications/VoiceOS.app)",
+      "Bash(touch /Applications/VoiceOS.app)",
+      "Bash(spctl -a -vvv /Applications/VoiceOS.app)",
+      "Read(//Applications/VoiceOS.app/Contents/Resources/**)",
+      "Bash(open /Applications/VoiceOS.app)",
+      "Bash(osascript -e 'tell application \"System Events\" to get name of every menu bar item of menu bar 1 of \\(first process whose name is \"VoiceOS\"\\)')",
+      "Bash(pkill -f \"/Applications/VoiceOS.app\")",
+      "Bash(open -n /Applications/VoiceOS.app --args --dashboard)",
+      "Bash(screencapture -o -x /Users/habibiblocksberg/Documents/Claude/VoiceOS/scratch_dashboard.png)",
+      "Bash(log show *)",
+      "Bash(pkill -f \"VoiceOS.app/Contents/MacOS/VoiceOS\")",
+      "Bash(echo '[]')",
+      "Bash(afconvert -f m4af -d aac whisper.cpp/samples/jfk.wav /tmp/jfk.m4a)",
+      "Read(//tmp/**)",
+      "Bash(rm -f /tmp/jfk.m4a /tmp/jfk_decoded.wav /tmp/decode_test.swift)"
+    ]
+  }
+}
