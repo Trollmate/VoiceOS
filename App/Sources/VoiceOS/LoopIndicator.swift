@@ -243,13 +243,13 @@ struct LoopIndicatorView: View {
     /// A single arc travelling the rim, well under the strength of the glass
     /// it sits on.
     ///
-    /// Its only job is to prove the loop has not quietly died, and a signal
-    /// that only has to be noticed does not have to be bright. It was, and at
-    /// full strength a short hard arc reads as a worm crawling round the
-    /// bubble. So the tail is nearly three times longer than it was, the head
-    /// no longer spikes to white, and both passes are blurred wider than their
-    /// own line width — what is left is a smear of light with the same motion
-    /// and none of the edges.
+    /// What made it read as a worm was never its brightness — it was that the
+    /// arc was short and hard-edged. So the shape is what got fixed: the tail
+    /// is nearly three times longer, and both passes are blurred wider than
+    /// their own line width, which removes the sides of the stroke and leaves
+    /// a smear of light with the same motion. The brightness stays up, because
+    /// its whole job is to prove the loop has not quietly died and it has to
+    /// be legible against a lit rim to do that.
     ///
     /// The choppiness came from animating the gradient's own angle: SwiftUI had
     /// to rebuild the gradient, and two blurred strokes on top of it, on every
@@ -262,13 +262,13 @@ struct LoopIndicatorView: View {
             let turn = (seconds.truncatingRemainder(dividingBy: period)) / period
 
             ZStack {
-                arc(lineWidth: 1.2, opacity: 0.55).blur(radius: 1.2)
-                arc(lineWidth: 2.8, opacity: 0.40).blur(radius: 4.0)
+                arc(lineWidth: 1.3, opacity: 1.00).blur(radius: 1.1)
+                arc(lineWidth: 3.0, opacity: 0.75).blur(radius: 4.2)
             }
             .rotationEffect(.degrees(turn * 360))
         }
         .frame(width: bubbleSize, height: bubbleSize)
-        .opacity(0.6)
+        .blendMode(.plusLighter)
         .allowsHitTesting(false)
     }
 
@@ -281,7 +281,7 @@ struct LoopIndicatorView: View {
                         .init(color: tint.opacity(0.10 * opacity),  location: 0.140),
                         .init(color: tint.opacity(0.34 * opacity),  location: 0.260),
                         .init(color: tint.opacity(0.70 * opacity),  location: 0.340),
-                        .init(color: .white.opacity(0.55 * opacity), location: 0.375),
+                        .init(color: .white.opacity(0.90 * opacity), location: 0.375),
                         .init(color: tint.opacity(0.00),            location: 0.430),
                         .init(color: .clear,                        location: 1.000),
                     ]),
