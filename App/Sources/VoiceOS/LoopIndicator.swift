@@ -182,12 +182,13 @@ struct LoopIndicatorView: View {
     /// rather than painted.
     private var glassStyle: GlassStyle {
         GlassStyle(tint: tint,
-                   dispersion: breathing ? 0.68 : 0.46,
-                   density: 0.55,
+                   dispersion: breathing ? 1.00 : 0.78,
+                   density: 0.26,
                    specular: 0.9,
                    wobble: 0,
                    glow: breathing ? 0.95 : 0.62,
-                   spin: spin)
+                   spin: spin,
+                   sheenSpin: -20)
     }
 
     var body: some View {
@@ -277,13 +278,15 @@ struct LoopIndicatorView: View {
             .strokeBorder(
                 AngularGradient(
                     gradient: Gradient(stops: [
-                        .init(color: .clear,                        location: 0.000),
-                        .init(color: tint.opacity(0.10 * opacity),  location: 0.140),
-                        .init(color: tint.opacity(0.34 * opacity),  location: 0.260),
-                        .init(color: tint.opacity(0.70 * opacity),  location: 0.340),
-                        .init(color: .white.opacity(0.90 * opacity), location: 0.375),
-                        .init(color: tint.opacity(0.00),            location: 0.430),
-                        .init(color: .clear,                        location: 1.000),
+                        .init(color: .clear,                         location: 0.000),
+                        .init(color: tint.opacity(0.06 * opacity),   location: 0.080),
+                        .init(color: tint.opacity(0.15 * opacity),   location: 0.240),
+                        .init(color: tint.opacity(0.30 * opacity),   location: 0.400),
+                        .init(color: tint.opacity(0.52 * opacity),   location: 0.520),
+                        .init(color: tint.opacity(0.80 * opacity),   location: 0.600),
+                        .init(color: .white.opacity(0.90 * opacity), location: 0.640),
+                        .init(color: tint.opacity(0.00),             location: 0.690),
+                        .init(color: .clear,                         location: 1.000),
                     ]),
                     center: .center
                 ),

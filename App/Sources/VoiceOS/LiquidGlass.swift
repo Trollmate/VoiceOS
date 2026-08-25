@@ -52,6 +52,14 @@ struct GlassStyle {
     var glow: Double = 0.8
     /// Degrees per second the dispersion band travels around the rim.
     var spin: Double = 14
+    /// Degrees per second the highlight travels around the rim.
+    ///
+    /// A real reflection does not move, because the light it is reflecting does
+    /// not move — so this is a lie. It is kept because a bright arc pinned to
+    /// one spot on a rim that is otherwise turning reads as a stuck artefact
+    /// rather than as a highlight. Turning it slowly, and against the spectrum,
+    /// makes the whole rim feel like one moving surface.
+    var sheenSpin: Double = -20
 
     static let indicator = GlassStyle()
 }
@@ -113,7 +121,7 @@ struct LiquidGlassOrb<Content: View>: View {
                 content()
                 absorption(shape)
                 dispersion(shape, time: time)
-                reflection(shape)
+                reflection(shape, time: time)
             }
             .frame(width: size, height: size)
         }
@@ -195,12 +203,12 @@ struct LiquidGlassOrb<Content: View>: View {
             angle: .degrees(time * style.spin))
 
         return ZStack {
-            shape.stroke(spectrum, lineWidth: size * 0.11)
-                .blur(radius: size * 0.075)
-                .opacity(0.85)
+            shape.stroke(spectrum, lineWidth: size * 0.150)
+                .blur(radius: size * 0.090)
+                .opacity(0.95)
 
-            shape.stroke(spectrum, lineWidth: size * 0.040)
-                .blur(radius: size * 0.018)
+            shape.stroke(spectrum, lineWidth: size * 0.055)
+                .blur(radius: size * 0.020)
         }
         .blendMode(.plusLighter)
         .opacity(style.dispersion)
@@ -209,7 +217,7 @@ struct LiquidGlassOrb<Content: View>: View {
 
     /// One light, up and to the left: a soft crescent along the arc facing it,
     /// and a hairline on the whole rim where the surface turns away fastest.
-    private func reflection(_ shape: LiquidBlob) -> some View {
+    private func reflection(_ shape: LiquidBlob, time: Double) -> some View {
         ZStack {
             shape
                 .trim(from: 0.52, to: 0.80)
@@ -219,6 +227,7 @@ struct LiquidGlassOrb<Content: View>: View {
                         startPoint: .leading, endPoint: .trailing),
                     style: StrokeStyle(lineWidth: size * 0.055, lineCap: .round))
                 .blur(radius: size * 0.025)
+                .rotationEffect(.degrees(time * style.sheenSpin))
 
             shape.stroke(.white.opacity(0.45), lineWidth: max(0.5, size * 0.018))
                 .blur(radius: size * 0.008)
