@@ -155,11 +155,13 @@ struct LoopIndicatorView: View {
     /// main event.
     private var bubbleSize: CGFloat { 30 }
 
-    /// How fast the spectrum travels the rim, in degrees per second. Faster
-    /// while transcribing than while waiting on a reply, but never stopped
-    /// while a mode is on — a rim that stops turning is what makes a stall
-    /// visible now that the comet is gone.
+    /// How fast the spectrum travels the rim, in degrees per second.
     private var spin: Double { model.state == .thinking ? 26 : 14 }
+
+    /// Seconds per turn of the comet. Faster while transcribing than while
+    /// waiting on a reply, but never stopped while a mode is on — that is what
+    /// makes a stall visible.
+    private var period: Double { model.state == .thinking ? 1.1 : 2.2 }
 
     private var width: CGFloat {
         switch model.flash {
@@ -198,6 +200,8 @@ struct LoopIndicatorView: View {
                 LiquidGlassOrb(size: bubbleSize, style: glassStyle)
                     .animation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true),
                                value: breathing)
+
+                comet
             } else {
                 // The dictation pill's treatment, unchanged: opaque near-black
                 // centre, a black shadow for depth, an accent shadow for the glow.
@@ -234,6 +238,57 @@ struct LoopIndicatorView: View {
         }
         .animation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true), value: breathing)
         .allowsHitTesting(false)
+    }
+
+    /// A single arc travelling the rim, well under the strength of the glass
+    /// it sits on.
+    ///
+    /// Its only job is to prove the loop has not quietly died, and a signal
+    /// that only has to be noticed does not have to be bright. It was, and at
+    /// full strength a short hard arc reads as a worm crawling round the
+    /// bubble. So the tail is nearly three times longer than it was, the head
+    /// no longer spikes to white, and both passes are blurred wider than their
+    /// own line width — what is left is a smear of light with the same motion
+    /// and none of the edges.
+    ///
+    /// The choppiness came from animating the gradient's own angle: SwiftUI had
+    /// to rebuild the gradient, and two blurred strokes on top of it, on every
+    /// frame. This draws the arc once and rotates it, which is a transform the
+    /// GPU does, and drives it from the display link so it cannot stutter
+    /// between animation cycles.
+    private var comet: some View {
+        TimelineView(.animation) { timeline in
+            let seconds = timeline.date.timeIntervalSinceReferenceDate
+            let turn = (seconds.truncatingRemainder(dividingBy: period)) / period
+
+            ZStack {
+                arc(lineWidth: 1.2, opacity: 0.55).blur(radius: 1.2)
+                arc(lineWidth: 2.8, opacity: 0.40).blur(radius: 4.0)
+            }
+            .rotationEffect(.degrees(turn * 360))
+        }
+        .frame(width: bubbleSize, height: bubbleSize)
+        .opacity(0.6)
+        .allowsHitTesting(false)
+    }
+
+    private func arc(lineWidth: CGFloat, opacity: Double) -> some View {
+        Circle()
+            .strokeBorder(
+                AngularGradient(
+                    gradient: Gradient(stops: [
+                        .init(color: .clear,                        location: 0.000),
+                        .init(color: tint.opacity(0.10 * opacity),  location: 0.140),
+                        .init(color: tint.opacity(0.34 * opacity),  location: 0.260),
+                        .init(color: tint.opacity(0.70 * opacity),  location: 0.340),
+                        .init(color: .white.opacity(0.55 * opacity), location: 0.375),
+                        .init(color: tint.opacity(0.00),            location: 0.430),
+                        .init(color: .clear,                        location: 1.000),
+                    ]),
+                    center: .center
+                ),
+                lineWidth: lineWidth
+            )
     }
 
     @ViewBuilder
