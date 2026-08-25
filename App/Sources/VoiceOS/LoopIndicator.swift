@@ -181,7 +181,7 @@ struct LoopIndicatorView: View {
                    dispersion: breathing ? 0.68 : 0.46,
                    density: 0.55,
                    specular: 0.9,
-                   wobble: 0.05,
+                   wobble: 0,
                    glow: breathing ? 0.95 : 0.62,
                    spin: 14)
     }
