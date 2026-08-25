@@ -155,13 +155,15 @@ struct LoopIndicatorView: View {
     /// main event.
     private var bubbleSize: CGFloat { 30 }
 
-    /// How fast the spectrum travels the rim, in degrees per second.
-    private var spin: Double { model.state == .thinking ? 26 : 14 }
-
-    /// Seconds per turn of the comet. Faster while transcribing than while
-    /// waiting on a reply, but never stopped while a mode is on — that is what
-    /// makes a stall visible.
-    private var period: Double { model.state == .thinking ? 1.1 : 2.2 }
+    /// How fast the rim turns, in degrees per second, negative for
+    /// anticlockwise. The spectrum and the highlight both run on this, so the
+    /// rim moves as one surface rather than as two things sliding past each
+    /// other.
+    ///
+    /// It is also the only motion left in the bubble, which makes it the thing
+    /// that proves the loop has not quietly died. Faster while transcribing
+    /// than while waiting on a reply, and never stopped while a mode is on.
+    private var spin: Double { model.state == .thinking ? -38 : -20 }
 
     private var width: CGFloat {
         switch model.flash {
@@ -188,7 +190,7 @@ struct LoopIndicatorView: View {
                    wobble: 0,
                    glow: breathing ? 0.95 : 0.62,
                    spin: spin,
-                   sheenSpin: -20)
+                   sheenSpin: spin)
     }
 
     var body: some View {
@@ -201,8 +203,6 @@ struct LoopIndicatorView: View {
                 LiquidGlassOrb(size: bubbleSize, style: glassStyle)
                     .animation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true),
                                value: breathing)
-
-                comet
             } else {
                 // The dictation pill's treatment, unchanged: opaque near-black
                 // centre, a black shadow for depth, an accent shadow for the glow.
@@ -239,59 +239,6 @@ struct LoopIndicatorView: View {
         }
         .animation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true), value: breathing)
         .allowsHitTesting(false)
-    }
-
-    /// A single arc travelling the rim, well under the strength of the glass
-    /// it sits on.
-    ///
-    /// What made it read as a worm was never its brightness — it was that the
-    /// arc was short and hard-edged. So the shape is what got fixed: the tail
-    /// is nearly three times longer, and both passes are blurred wider than
-    /// their own line width, which removes the sides of the stroke and leaves
-    /// a smear of light with the same motion. The brightness stays up, because
-    /// its whole job is to prove the loop has not quietly died and it has to
-    /// be legible against a lit rim to do that.
-    ///
-    /// The choppiness came from animating the gradient's own angle: SwiftUI had
-    /// to rebuild the gradient, and two blurred strokes on top of it, on every
-    /// frame. This draws the arc once and rotates it, which is a transform the
-    /// GPU does, and drives it from the display link so it cannot stutter
-    /// between animation cycles.
-    private var comet: some View {
-        TimelineView(.animation) { timeline in
-            let seconds = timeline.date.timeIntervalSinceReferenceDate
-            let turn = (seconds.truncatingRemainder(dividingBy: period)) / period
-
-            ZStack {
-                arc(lineWidth: 1.3, opacity: 1.00).blur(radius: 1.1)
-                arc(lineWidth: 3.0, opacity: 0.75).blur(radius: 4.2)
-            }
-            .rotationEffect(.degrees(turn * 360))
-        }
-        .frame(width: bubbleSize, height: bubbleSize)
-        .blendMode(.plusLighter)
-        .allowsHitTesting(false)
-    }
-
-    private func arc(lineWidth: CGFloat, opacity: Double) -> some View {
-        Circle()
-            .strokeBorder(
-                AngularGradient(
-                    gradient: Gradient(stops: [
-                        .init(color: .clear,                         location: 0.000),
-                        .init(color: tint.opacity(0.06 * opacity),   location: 0.080),
-                        .init(color: tint.opacity(0.15 * opacity),   location: 0.240),
-                        .init(color: tint.opacity(0.30 * opacity),   location: 0.400),
-                        .init(color: tint.opacity(0.52 * opacity),   location: 0.520),
-                        .init(color: tint.opacity(0.80 * opacity),   location: 0.600),
-                        .init(color: .white.opacity(0.90 * opacity), location: 0.640),
-                        .init(color: tint.opacity(0.00),             location: 0.690),
-                        .init(color: .clear,                         location: 1.000),
-                    ]),
-                    center: .center
-                ),
-                lineWidth: lineWidth
-            )
     }
 
     @ViewBuilder
