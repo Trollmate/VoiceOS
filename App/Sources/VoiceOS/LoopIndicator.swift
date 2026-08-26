@@ -188,14 +188,25 @@ struct LoopIndicatorView: View {
     /// prismatic on the in-breath, which is what makes it look lit from inside
     /// rather than painted.
     private var glassStyle: GlassStyle {
-        GlassStyle(tint: tint,
-                   dispersion: breathing ? 1.00 : 0.78,
-                   density: 0.26,
-                   specular: 0.9,
-                   wobble: 0,
-                   glow: breathing ? 0.95 : 0.62,
-                   spin: spin,
-                   sheenSpin: spin)
+        // Built by assignment rather than one long memberwise call, so adding a
+        // property to GlassStyle can never silently shift an argument here.
+        var style = GlassStyle(tint: tint,
+                               dispersion: 0.22,   // a little fringe, no more
+                               density: 0.26,
+                               specular: 0.9,
+                               wobble: 0,
+                               glow: breathing ? 0.95 : 0.62,
+                               spin: spin,
+                               sheenSpin: spin)
+        // White rim; all the colour lives in the bloom behind the glass and in
+        // the little that bleeds back in across the edge.
+        style.rimWhite = true
+        style.rainbowGlow = 1.0
+        style.rainbowGlowSpread = 0.38   // tight enough that the hues stay apart
+        style.rainbowGlowSecondsPerTurn = 4
+        style.rimInnerGlow = 0.50
+        style.rimInnerGlowReach = 0.45
+        return style
     }
 
     var body: some View {

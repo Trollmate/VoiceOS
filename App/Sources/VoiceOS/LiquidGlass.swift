@@ -60,6 +60,38 @@ struct GlassStyle {
     /// rather than as a highlight. Turning it slowly, and against the spectrum,
     /// makes the whole rim feel like one moving surface.
     var sheenSpin: Double = -20
+    /// How much of the bloom behind the object is the turning spectrum rather
+    /// than the flat tint. 0 leaves the glow exactly as it was.
+    var rainbowGlow: Double = 0
+    /// Seconds for that bloom to make one turn.
+    var rainbowGlowSecondsPerTurn: Double = 4
+    /// Extra spread on the spectrum bloom, as a multiple of the original blur.
+    /// Below 1 keeps the hues distinct; above 1 softens them together.
+    var rainbowGlowSpread: Double = 1
+    /// Strength of the outer glow bleeding back in across the rim: brightest at
+    /// the edge, fading toward the middle. Distinct from `rainbowInterior`,
+    /// which lights the object from its centre outward.
+    var rimInnerGlow: Double = 0
+    /// How far in that bleed reaches. 0 hugs the rim, 1 reaches the centre.
+    var rimInnerGlowReach: Double = 0.5
+    /// How much of the glow *inside* the body is the turning spectrum rather
+    /// than the flat tint. 0 leaves the interior exactly as it was.
+    var rainbowInterior: Double = 0
+    /// Strength of a rainbow band around the outside. 0 leaves the object
+    /// exactly as it was before any of this existed.
+    var rainbowRing: Double = 0
+    /// Seconds for that band to make one turn.
+    var rainbowSecondsPerTurn: Double = 4
+    /// Draws the rim fringe in white instead of the spectrum. Same thickness
+    /// and brightness, no colour — the rainbow then lives only behind the glass.
+    var rimWhite: Bool = false
+    /// Wraps the rim fringe's angle so it renders as an actual spectrum.
+    ///
+    /// `time` is seconds since 2001 (~7.8e8), so `time * spin` is an angle of
+    /// ~1e10 degrees — no fractional precision survives and the conic sweep
+    /// collapses to one flat colour. The rim has therefore never been prismatic,
+    /// only pink. Off by default so the original look is unchanged.
+    var trueSpectrum: Bool = false
 
     static let indicator = GlassStyle()
 }
@@ -115,9 +147,11 @@ struct LiquidGlassOrb<Content: View>: View {
             let shape = LiquidBlob(wobble: style.wobble, phase: time)
 
             ZStack {
-                glow(shape)
+                glow(shape, time: time)
+                if style.rainbowRing > 0 { rainbow(shape, time: time) }
                 body(shape)
-                interior(shape)
+                interior(shape, time: time)
+                if style.rimInnerGlow > 0 { rimBleed(shape, time: time) }
                 content()
                 absorption(shape)
                 dispersion(shape, time: time)
@@ -130,19 +164,60 @@ struct LiquidGlassOrb<Content: View>: View {
     /// The bloom behind the glass. Drawn from the same shape so the light
     /// leaving the object has the object's outline rather than being a
     /// generic circular halo behind it.
-    private func glow(_ shape: LiquidBlob) -> some View {
-        ZStack {
-            shape.fill(style.tint)
-                .blur(radius: size * 0.40)
-                .scaleEffect(1.30)
-                .opacity(0.85 * style.glow)
+    private func glow(_ shape: LiquidBlob, time: Double) -> some View {
+        let mix = max(0, min(1, style.rainbowGlow))
+        let spread = style.rainbowGlowSpread
+        let band = AngularGradient(
+            gradient: Gradient(colors: spectrumColors),
+            center: .center,
+            angle: .degrees(Self.wrapped(time * (360 / style.rainbowGlowSecondsPerTurn))))
 
-            shape.fill(style.tint)
-                .blur(radius: size * 0.16)
-                .scaleEffect(1.08)
-                .opacity(0.55 * style.glow)
+        return ZStack {
+            // The original bloom, faded out as the spectrum takes over. Same
+            // blurs, same scales, same opacities — only what is being blurred
+            // changes, so the falloff he liked is preserved exactly.
+            if mix < 1 {
+                ZStack {
+                    shape.fill(style.tint)
+                        .blur(radius: size * 0.40)
+                        .scaleEffect(1.30)
+                        .opacity(0.85 * style.glow)
+
+                    shape.fill(style.tint)
+                        .blur(radius: size * 0.16)
+                        .scaleEffect(1.08)
+                        .opacity(0.55 * style.glow)
+                }
+                .opacity(1 - mix)
+            }
+
+            if mix > 0 {
+                ZStack {
+                    shape.fill(band)
+                        .blur(radius: size * 0.40 * spread)
+                        .scaleEffect(1.30)
+                        .opacity(0.85 * style.glow)
+
+                    shape.fill(band)
+                        .blur(radius: size * 0.16 * spread)
+                        .scaleEffect(1.08)
+                        .opacity(0.55 * style.glow)
+                }
+                .opacity(mix)
+            }
         }
         .allowsHitTesting(false)
+    }
+
+    private var spectrumColors: [Color] {
+        [
+            Color(red: 1.00, green: 0.24, blue: 0.36),
+            Color(red: 1.00, green: 0.72, blue: 0.20),
+            Color(red: 0.52, green: 1.00, blue: 0.44),
+            Color(red: 0.24, green: 0.86, blue: 1.00),
+            Color(red: 0.46, green: 0.36, blue: 1.00),
+            Color(red: 1.00, green: 0.24, blue: 0.36),
+        ]
     }
 
     /// Real translucency. Over a transparent panel the material samples the
@@ -157,18 +232,39 @@ struct LiquidGlassOrb<Content: View>: View {
 
     /// The colour held in the body, brightest low and centre where the glass is
     /// thickest, falling to nothing before it reaches the rim.
-    private func interior(_ shape: LiquidBlob) -> some View {
-        shape
-            .fill(RadialGradient(
+    private func interior(_ shape: LiquidBlob, time: Double) -> some View {
+        let mix = max(0, min(1, style.rainbowInterior))
+
+        func radial(_ colour: Color) -> RadialGradient {
+            RadialGradient(
                 stops: [
-                    .init(color: style.tint.opacity(0.80 * style.density), location: 0.00),
-                    .init(color: style.tint.opacity(0.26 * style.density), location: 0.42),
-                    .init(color: .clear,                                   location: 0.88),
+                    .init(color: colour.opacity(0.80 * style.density), location: 0.00),
+                    .init(color: colour.opacity(0.26 * style.density), location: 0.42),
+                    .init(color: .clear,                               location: 0.88),
                 ],
                 center: UnitPoint(x: 0.5, y: 0.58),
                 startRadius: 0,
-                endRadius: size * 0.62))
-            .blur(radius: size * 0.05)
+                endRadius: size * 0.62)
+        }
+
+        return ZStack {
+            if mix < 1 {
+                shape.fill(radial(style.tint)).opacity(1 - mix)
+            }
+            if mix > 0 {
+                // The spectrum, cut to exactly the same radial falloff by using
+                // a white version of that gradient as a mask — so the shape of
+                // the inner glow is untouched and only its colour changes.
+                shape
+                    .fill(AngularGradient(
+                        gradient: Gradient(colors: spectrumColors),
+                        center: .center,
+                        angle: .degrees(Self.wrapped(time * (360 / style.rainbowGlowSecondsPerTurn)))))
+                    .mask(shape.fill(radial(.white)))
+                    .opacity(mix)
+            }
+        }
+        .blur(radius: size * 0.05)
     }
 
     /// The rim goes dark because light meeting it at a grazing angle is turned
@@ -190,7 +286,10 @@ struct LiquidGlassOrb<Content: View>: View {
     /// blurs — a wide soft one for the bloom of colour, a tight one for the
     /// fringe itself — added rather than blended so it reads as light.
     private func dispersion(_ shape: LiquidBlob, time: Double) -> some View {
-        let spectrum = AngularGradient(
+        let spectrum = style.rimWhite
+        ? AngularGradient(gradient: Gradient(colors: [.white, .white]),
+                          center: .center, angle: .degrees(0))
+        : AngularGradient(
             gradient: Gradient(colors: [
                 Color(red: 1.00, green: 0.24, blue: 0.36),
                 Color(red: 1.00, green: 0.72, blue: 0.20),
@@ -200,7 +299,9 @@ struct LiquidGlassOrb<Content: View>: View {
                 Color(red: 1.00, green: 0.24, blue: 0.36),
             ]),
             center: .center,
-            angle: .degrees(time * style.spin))
+            angle: .degrees(style.trueSpectrum
+                            ? Self.wrapped(time * style.spin)
+                            : time * style.spin))
 
         return ZStack {
             shape.stroke(spectrum, lineWidth: size * 0.150)
@@ -213,6 +314,76 @@ struct LiquidGlassOrb<Content: View>: View {
         .blendMode(.plusLighter)
         .opacity(style.dispersion)
         .allowsHitTesting(false)
+    }
+
+    /// A rainbow band around the outside, added on top of the object's own
+    /// glow rather than replacing it. Every layer sits at one radius and differs
+    /// only in width, blur and opacity, so the falloff is a single curve.
+    private func rainbow(_ shape: LiquidBlob, time: Double) -> some View {
+        let angle = Angle.degrees(Self.wrapped(time * (360 / style.rainbowSecondsPerTurn)))
+        let band = AngularGradient(
+            gradient: Gradient(colors: [
+                Color(red: 1.00, green: 0.24, blue: 0.36),
+                Color(red: 1.00, green: 0.72, blue: 0.20),
+                Color(red: 0.52, green: 1.00, blue: 0.44),
+                Color(red: 0.24, green: 0.86, blue: 1.00),
+                Color(red: 0.46, green: 0.36, blue: 1.00),
+                Color(red: 1.00, green: 0.24, blue: 0.36),
+            ]),
+            center: .center, angle: angle)
+
+        return ZStack {
+            shape.stroke(band, lineWidth: size * 0.36)
+                .blur(radius: size * 0.30)
+                .opacity(0.32 * style.rainbowRing)
+
+            shape.stroke(band, lineWidth: size * 0.22)
+                .blur(radius: size * 0.14)
+                .opacity(0.48 * style.rainbowRing)
+
+            shape.stroke(band, lineWidth: size * 0.062)
+                .blur(radius: size * 0.018)
+                .opacity(0.95 * style.rainbowRing)
+        }
+        .scaleEffect(1.20)
+        .blendMode(.plusLighter)
+        .allowsHitTesting(false)
+    }
+
+    static func wrapped(_ degrees: Double) -> Double {
+        let d = degrees.truncatingRemainder(dividingBy: 360)
+        return d < 0 ? d + 360 : d
+    }
+
+    /// The colour outside the glass carried a little way back in past the edge.
+    ///
+    /// Angular for the hue, so the colour bleeding in at any point matches the
+    /// glow immediately outside it; radial for the falloff, so it is brightest
+    /// against the rim and gone before the middle.
+    private func rimBleed(_ shape: LiquidBlob, time: Double) -> some View {
+        let reach = max(0.05, min(1, style.rimInnerGlowReach))
+        let inner = 1 - reach   // where the bleed starts, as a fraction of radius
+
+        return shape
+            .fill(AngularGradient(
+                gradient: Gradient(colors: spectrumColors),
+                center: .center,
+                angle: .degrees(Self.wrapped(time * (360 / style.rainbowGlowSecondsPerTurn)))))
+            .mask(
+                shape.fill(RadialGradient(
+                    stops: [
+                        .init(color: .clear,                location: inner),
+                        .init(color: .white.opacity(0.35),  location: inner + reach * 0.55),
+                        .init(color: .white,                location: 1.0),
+                    ],
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: size * 0.5))
+            )
+            .blur(radius: size * 0.04)
+            .opacity(style.rimInnerGlow)
+            .blendMode(.plusLighter)
+            .allowsHitTesting(false)
     }
 
     /// One light, up and to the left: a soft crescent along the arc facing it,
