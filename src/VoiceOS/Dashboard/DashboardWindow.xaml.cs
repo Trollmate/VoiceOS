@@ -1,5 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using VoiceOS.Interop;
 
 namespace VoiceOS.Dashboard;
 
@@ -19,6 +22,21 @@ public partial class DashboardWindow : Window
         // list itself finished loading, which ran ShowPane before the Detail
         // pane further down the file existed - so opening the dashboard threw.
         Nav.SelectedIndex = 0;
+
+        SourceInitialized += OnSourceInitialized;
+    }
+
+    /// <summary>
+    /// The title bar and frame belong to the window manager, not WPF, so they
+    /// have to be darkened through DWM once the handle exists. The colours come
+    /// from the app palette so the frame matches the window it wraps.
+    /// </summary>
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        var caption = ((SolidColorBrush)FindResource("WindowBackground")).Color;
+        var border = ((SolidColorBrush)FindResource("WindowBorder")).Color;
+
+        DarkChrome.Apply(new WindowInteropHelper(this).Handle, caption, border);
     }
 
     private void OnNavChanged(object sender, SelectionChangedEventArgs e) => ShowPane(Nav.SelectedIndex);

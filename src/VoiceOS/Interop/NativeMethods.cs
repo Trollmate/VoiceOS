@@ -31,6 +31,23 @@ internal static class NativeMethods
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetWindowThreadProcessId(IntPtr hWnd, out int processId);
 
+    // --- Window chrome (DWM) ---------------------------------------------
+
+    /// <summary>Dark caption and border. Windows 10 2004 and later.</summary>
+    public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+
+    /// <summary>The same attribute on Windows 10 1809 to 1909, where it had a different number.</summary>
+    public const int DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1 = 19;
+
+    /// <summary>Explicit border colour. Windows 11 only; older builds reject it.</summary>
+    public const int DWMWA_BORDER_COLOR = 34;
+
+    /// <summary>Explicit caption colour. Windows 11 only.</summary>
+    public const int DWMWA_CAPTION_COLOR = 35;
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
     // --- Low-level keyboard hook -----------------------------------------
 
     public const int WH_KEYBOARD_LL = 13;
