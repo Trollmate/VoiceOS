@@ -117,7 +117,11 @@ public sealed class AudioRecorder : IDisposable
         PublishLevels(fresh);
     }
 
-    /// <summary>Emits one level per 25 ms chunk, carrying the remainder forward.</summary>
+    /// <summary>
+    /// Emits one level per <see cref="ChunkSamples"/> chunk, carrying the
+    /// remainder forward. One buffer usually yields two levels back to back;
+    /// the waveform paces them out again on the render clock.
+    /// </summary>
     private void PublishLevels(float[] fresh)
     {
         var handler = Level;

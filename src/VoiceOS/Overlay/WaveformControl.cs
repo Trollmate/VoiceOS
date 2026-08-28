@@ -9,34 +9,24 @@ namespace VoiceOS.Overlay;
 /// Port of the SwiftUI WaveformView: 26 capsule bars, 2.5 wide, 3 apart,
 /// height max(3, level * 26), opacity 0.55 + 0.45 * level.
 ///
-/// Incoming levels arrive at 20 Hz. Drawing them directly made every bar snap
-/// to its new height, which read as harsh. Instead each bar eases toward its
-/// target on the render clock, so motion stays smooth regardless of how often
-/// levels arrive or how fast the display refreshes.
+/// The bars slide continuously rather than hopping a whole bar each time a
+/// level arrives; <see cref="WaveformScroll"/> owns that timing and this class
+/// only draws what it holds, offset by the fraction of a bar it has travelled.
 /// </summary>
 public sealed class WaveformControl : Control
 {
     public const int BarCount = 26;
+
     private const double BarWidth = 2.5;
     private const double BarGap = 3.0;
+    private const double BarPitch = BarWidth + BarGap;
     private const double MaxBarHeight = 26.0;
     private const double MinBarHeight = 3.0;
 
-    /// <summary>
-    /// Easing time constant, seconds. A bar covers ~63% of the distance to its
-    /// target in this long, and is visually settled after roughly three of them.
-    /// Larger is smoother and lazier; smaller is snappier and harsher.
-    /// </summary>
-    private const double SmoothingTau = 0.11;
+    private readonly WaveformScroll _scroll = new(BarCount);
 
-    /// <summary>Below this the bar is treated as having arrived, ending the easing.</summary>
-    private const double SettleThreshold = 0.002;
-
-    /// <summary>Where each bar is heading.</summary>
-    private readonly float[] _targets = new float[BarCount];
-
-    /// <summary>Where each bar is drawn right now.</summary>
-    private readonly float[] _display = new float[BarCount];
+    private bool _hooked;
+    private TimeSpan _lastFrame;
 
     /// <summary>
     /// Frozen brushes indexed by quantised opacity. DrawingContext retains the
@@ -45,43 +35,39 @@ public sealed class WaveformControl : Control
     /// </summary>
     private static readonly SolidColorBrush[] BrushCache = BuildBrushCache();
 
-    private bool _hooked;
-    private TimeSpan _lastFrame;
-
     public WaveformControl()
     {
         Width = BarCount * BarWidth + (BarCount - 1) * BarGap;
         Height = 28;
         IsHitTestVisible = false;
+
+        // The bars either side of the visible run are mid-slide across the edge.
+        ClipToBounds = true;
+
+        // Once the pill hides this, there is nothing on screen left to animate.
+        IsVisibleChanged += (_, _) => { if (!IsVisible) Reset(); };
         Unloaded += (_, _) => Unhook();
     }
 
     /// <summary>
-    /// Shifts a new bar height in from the right. The value is already
-    /// normalised to 0..1 by <see cref="Audio.LevelMeter"/>. The bars ease
-    /// toward it rather than jumping.
+    /// Queues a new bar height. The value is already normalised to 0..1 by
+    /// <see cref="Audio.LevelMeter"/>; it is scrolled in on the render clock
+    /// rather than the moment it arrives.
     /// </summary>
     public void PushLevel(float level)
     {
-        Array.Copy(_targets, 1, _targets, 0, BarCount - 1);
-        _targets[BarCount - 1] = Math.Clamp(level, 0f, 1f);
-
-        // Shift what's drawn too, so the scroll itself stays in step; only the
-        // newest bar has to travel, growing out of the previous value.
-        Array.Copy(_display, 1, _display, 0, BarCount - 1);
-
+        _scroll.Push(level);
         Hook();
     }
 
     public void Reset()
     {
-        Array.Clear(_targets);
-        Array.Clear(_display);
         Unhook();
+        _scroll.Clear();
         InvalidateVisual();
     }
 
-    // --- Easing -----------------------------------------------------------
+    // --- Render clock -----------------------------------------------------
 
     private void Hook()
     {
@@ -100,38 +86,24 @@ public sealed class WaveformControl : Control
 
     private void OnRendering(object? sender, EventArgs e)
     {
-        // Step by real elapsed time so the easing looks identical on a 60 Hz and
-        // a 144 Hz display. A per-frame constant would run 2.4x faster on the latter.
+        // Advance by real elapsed time so the scroll runs at the same speed on a
+        // 60 Hz and a 144 Hz display. A per-frame constant would run 2.4x faster
+        // on the latter.
         var now = e is RenderingEventArgs args ? args.RenderingTime : TimeSpan.Zero;
 
-        var delta = _lastFrame == TimeSpan.Zero ? 1.0 / 60 : (now - _lastFrame).TotalSeconds;
+        var delta = _lastFrame == TimeSpan.Zero ? WaveformScroll.BarSeconds
+                                                : (now - _lastFrame).TotalSeconds;
         _lastFrame = now;
 
-        // A long stall (window hidden, machine busy) shouldn't teleport the bars.
-        delta = Math.Clamp(delta, 0, 0.1);
+        // Rendering can fire more than once for a frame; the repeat has no time
+        // behind it and nothing to do.
+        if (delta <= 0) return;
 
-        var factor = 1.0 - Math.Exp(-delta / SmoothingTau);
-        var moved = false;
+        _scroll.Advance(delta);
+        InvalidateVisual();
 
-        for (var i = 0; i < BarCount; i++)
-        {
-            var difference = _targets[i] - _display[i];
-
-            if (Math.Abs(difference) < SettleThreshold)
-            {
-                if (_display[i] != _targets[i])
-                {
-                    _display[i] = _targets[i];
-                    moved = true;
-                }
-                continue;
-            }
-
-            _display[i] += (float)(difference * factor);
-            moved = true;
-        }
-
-        if (moved) InvalidateVisual();
+        // Emptied out with nothing coming: stop burning a callback per frame.
+        if (_scroll.IsIdle) Unhook();
     }
 
     // --- Drawing ----------------------------------------------------------
@@ -155,18 +127,24 @@ public sealed class WaveformControl : Control
 
     protected override void OnRender(DrawingContext dc)
     {
+        var bars = _scroll.Bars;
         var centreY = Height / 2;
 
-        for (var i = 0; i < BarCount; i++)
+        // Sliding the whole run left by the travelled fraction is what turns
+        // twenty shifts a second into continuous motion.
+        var offset = _scroll.Phase * BarPitch;
+
+        for (var i = 0; i < bars.Length; i++)
         {
-            var level = Math.Clamp(_display[i], 0f, 1f);
+            var x = i * BarPitch - offset;
+            if (x + BarWidth < 0 || x > Width) continue;
+
+            var level = Math.Clamp(bars[i], 0f, 1f);
             var barHeight = Math.Max(MinBarHeight, level * MaxBarHeight);
-            var x = i * (BarWidth + BarGap);
-            var y = centreY - barHeight / 2;
 
             var brush = BrushCache[(int)Math.Round(level * BrushSteps)];
 
-            var rect = new Rect(x, y, BarWidth, barHeight);
+            var rect = new Rect(x, centreY - barHeight / 2, BarWidth, barHeight);
             // Fully rounded ends, matching SwiftUI's Capsule.
             dc.DrawRoundedRectangle(brush, null, rect, BarWidth / 2, BarWidth / 2);
         }

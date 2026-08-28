@@ -19,6 +19,12 @@ public partial class OverlayWindow : Window
     private Storyboard? _dotsStoryboard;
     private DispatcherTimerBridge? _hideTimer;
 
+    /// <summary>How long one of the pill's contents takes to cross-fade.</summary>
+    private static readonly Duration ContentFade = new(TimeSpan.FromSeconds(0.16));
+
+    /// <summary>Which fade each element's Visibility is currently waiting on.</summary>
+    private readonly Dictionary<UIElement, object> _fadeTokens = [];
+
     public OverlayWindow()
     {
         InitializeComponent();
@@ -75,16 +81,58 @@ public partial class OverlayWindow : Window
 
     private void ApplyState(OverlayState state, string? message)
     {
-        Waveform.Visibility = state == OverlayState.Listening ? Visibility.Visible : Visibility.Collapsed;
-        Dots.Visibility = state == OverlayState.Processing ? Visibility.Visible : Visibility.Collapsed;
-        Check.Visibility = state == OverlayState.Done ? Visibility.Visible : Visibility.Collapsed;
-        ErrorPanel.Visibility = state == OverlayState.Error ? Visibility.Visible : Visibility.Collapsed;
-
         if (state == OverlayState.Error) ErrorText.Text = message ?? "Something went wrong";
         if (state == OverlayState.Listening) Waveform.Reset();
 
+        SetShown(Waveform, state == OverlayState.Listening);
+        SetShown(Dots, state == OverlayState.Processing);
+        SetShown(Check, state == OverlayState.Done);
+        SetShown(ErrorPanel, state == OverlayState.Error);
+
         if (state == OverlayState.Processing) StartDots();
         else StopDots();
+    }
+
+    /// <summary>
+    /// Cross-fades one of the pill's contents in or out. Swapping Visibility
+    /// outright made the waveform vanish mid-stroke the instant the key was
+    /// released, which read as the animation breaking off rather than ending.
+    /// </summary>
+    private void SetShown(UIElement element, bool shown)
+    {
+        if (!shown && element.Visibility != Visibility.Visible) return;
+
+        // Supersede any fade still running on this element, so its completion
+        // cannot collapse something that has since been shown again.
+        var token = new object();
+        _fadeTokens[element] = token;
+
+        // Read where the element actually is before clearing the animation that
+        // put it there, or a fade interrupted half way would snap back first.
+        var from = element.Visibility == Visibility.Visible ? element.Opacity : 0.0;
+
+        element.BeginAnimation(UIElement.OpacityProperty, null);
+        element.Opacity = from;
+
+        if (shown) element.Visibility = Visibility.Visible;
+
+        var fade = new DoubleAnimation(from, shown ? 1.0 : 0.0, ContentFade)
+        {
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+
+        if (!shown)
+        {
+            fade.Completed += (_, _) =>
+            {
+                if (_fadeTokens.TryGetValue(element, out var current) && current == token)
+                {
+                    element.Visibility = Visibility.Collapsed;
+                }
+            };
+        }
+
+        element.BeginAnimation(UIElement.OpacityProperty, fade);
     }
 
     /// <summary>
