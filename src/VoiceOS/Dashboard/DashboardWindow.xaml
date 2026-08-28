@@ -19,7 +19,7 @@
         <Border Grid.Column="0" Background="{StaticResource SidebarBackground}">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="18,18,18,14">
-                    <TextBlock Text="&#xE9D1;"
+                    <TextBlock Text="&#xE720;"
                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                FontSize="15"
                                Foreground="{StaticResource Accent}"

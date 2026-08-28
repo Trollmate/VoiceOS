@@ -73,13 +73,134 @@
             <Setter Property="Foreground" Value="White" />
         </Style>
 
-        <!-- ComboBox: minimal dark treatment -->
+        <!-- ComboBox.
+             Setting Background and Foreground alone did nothing: the stock
+             template wraps the control in a light Aero chrome that ignores
+             both, and paints the selected row with the system highlight - so
+             the dropdowns came out bright white on the dark cards. It has to
+             be retemplated. Non-editable only, which is all the dashboard uses. -->
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            <Setter Property="Padding" Value="9,7" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="5"
+                                Margin="3,1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#14FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#265B8DEF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style TargetType="ComboBox">
             <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
             <Setter Property="Background" Value="#FF2E2E36" />
             <Setter Property="BorderBrush" Value="{StaticResource HairLine}" />
-            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,6" />
             <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="MaxDropDownHeight" Value="280" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- The whole face opens the list. The selected
+                                     text sits on top of it but is not hit-testable,
+                                     so clicks fall through to the button. -->
+                                <ToggleButton Grid.ColumnSpan="2"
+                                              Focusable="False"
+                                              ClickMode="Press"
+                                              IsChecked="{Binding IsDropDownOpen, Mode=TwoWay,
+                                                          RelativeSource={RelativeSource TemplatedParent}}">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border Background="Transparent" />
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+
+                                <ContentPresenter Grid.Column="0"
+                                                  Margin="{TemplateBinding Padding}"
+                                                  Content="{TemplateBinding SelectionBoxItem}"
+                                                  ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                                  VerticalAlignment="Center"
+                                                  IsHitTestVisible="False" />
+
+                                <Path x:Name="Arrow" Grid.Column="1"
+                                      Data="M 0 0 L 4 4 L 8 0"
+                                      Stroke="{StaticResource TextSecondary}"
+                                      StrokeThickness="1.4"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Margin="0,0,11,0"
+                                      VerticalAlignment="Center"
+                                      IsHitTestVisible="False" />
+
+                                <Popup x:Name="PART_Popup"
+                                       Placement="Bottom"
+                                       PlacementTarget="{Binding ElementName=Chrome}"
+                                       IsOpen="{TemplateBinding IsDropDownOpen}"
+                                       AllowsTransparency="True"
+                                       PopupAnimation="Fade"
+                                       Focusable="False">
+                                    <!-- The margin is room for the shadow to fall
+                                         into; a transparent popup clips to its child. -->
+                                    <Border Background="#FF232329"
+                                            BorderBrush="{StaticResource HairLine}"
+                                            BorderThickness="1"
+                                            CornerRadius="7"
+                                            Margin="0,4,8,8"
+                                            MinWidth="{Binding ActualWidth,
+                                                       RelativeSource={RelativeSource TemplatedParent}}"
+                                            MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                        <Border.Effect>
+                                            <DropShadowEffect BlurRadius="14" ShadowDepth="4"
+                                                              Direction="270" Color="Black" Opacity="0.45" />
+                                        </Border.Effect>
+                                        <ScrollViewer Margin="0,4">
+                                            <ItemsPresenter />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#FF383842" />
+                            </Trigger>
+                            <Trigger Property="IsDropDownOpen" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource Accent}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+                                <Setter TargetName="Arrow" Property="Stroke" Value="{StaticResource TextTertiary}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style TargetType="TextBox">

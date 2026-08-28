@@ -26,7 +26,7 @@
                                     <GradientStop Color="#B35B8DEF" Offset="1" />
                                 </LinearGradientBrush>
                             </Border.Background>
-                            <TextBlock Text="&#xE9D1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                            <TextBlock Text="&#xE720;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                        FontSize="15" Foreground="White"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
@@ -113,7 +113,7 @@
 
             <!-- Empty state -->
             <StackPanel x:Name="EmptyState" Margin="0,30,0,0" Visibility="Collapsed">
-                <TextBlock Text="&#xE9D1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                <TextBlock Text="&#xE720;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                            FontSize="34" Foreground="{StaticResource TextTertiary}"
                            HorizontalAlignment="Center" />
                 <TextBlock Text="No dictations yet" FontSize="15" FontWeight="SemiBold"

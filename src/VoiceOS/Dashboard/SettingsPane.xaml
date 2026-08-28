@@ -3,7 +3,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FontFamily="Segoe UI Variable Text, Segoe UI">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="30" MaxWidth="640" HorizontalAlignment="Left">
+        <!-- Stretched, not left-aligned: a left-aligned StackPanel shrinks to
+             its content instead of filling out to MaxWidth, which squeezed
+             every row down to about 300px and left the right-hand dropdowns
+             sitting on top of their own labels. -->
+        <StackPanel Margin="30" MaxWidth="640" HorizontalAlignment="Stretch">
 
             <TextBlock Text="Settings" Style="{StaticResource PaneTitle}" Margin="0,4,0,24" />
 
