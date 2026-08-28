@@ -49,6 +49,12 @@ public sealed class DictationController : IDisposable
             _recorder.Start();
             _startedAt = DateTime.Now;
             OnUi(() => _overlay.ShowState(OverlayState.Listening));
+
+            // Usually a no-op, since the model is loaded at startup. It matters
+            // when the model has just been changed in Settings: loading it now
+            // hides the wait behind the user speaking, rather than adding it to
+            // the pause after they release the key.
+            WhisperServer.Shared.Prewarm();
         }
         catch (Exception ex)
         {

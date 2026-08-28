@@ -50,6 +50,12 @@ public partial class App : Application
         _tray.DashboardRequested += ShowDashboard;
         _tray.QuitRequested += Shutdown;
 
+        // Load the model now rather than during the user's first dictation,
+        // which used to stall for the best part of fifteen seconds after they
+        // released the key. Delayed a little so it does not compete with
+        // everything else starting up, and it runs at a lowered priority.
+        Whisper.WhisperServer.Shared.Prewarm(TimeSpan.FromSeconds(3));
+
         Log.Write($"VoiceOS started. Hotkey: {Settings.Current.Hotkey.Label()}");
 
         if (e.Args.Contains("--dashboard")) ShowDashboard();

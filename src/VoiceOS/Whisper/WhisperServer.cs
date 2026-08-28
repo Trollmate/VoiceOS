@@ -57,6 +57,32 @@ public sealed class WhisperServer : IDisposable
         return File.Exists(inRuntime) ? inRuntime : null;
     }
 
+    /// <summary>
+    /// Starts the server and loads the model without transcribing anything, so
+    /// that the wait lands somewhere the user is not watching for it. Loading
+    /// large-v3-turbo measures around 11 s, and it used to be paid in full on
+    /// the first push-to-talk, after the key was released.
+    ///
+    /// Safe to call repeatedly and from anywhere: it returns at once, does
+    /// nothing if the model is already resident, and leaves any failure for the
+    /// next real transcription to report properly through the overlay.
+    /// </summary>
+    public void Prewarm(TimeSpan delay = default)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (delay > TimeSpan.Zero) await Task.Delay(delay).ConfigureAwait(false);
+                await EnsureRunningAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Model prewarm failed: {ex.Message}");
+            }
+        });
+    }
+
     public async Task<string> TranscribeAsync(string wavPath, CancellationToken cancellation = default)
     {
         await EnsureRunningAsync(cancellation).ConfigureAwait(false);
@@ -168,7 +194,7 @@ public sealed class WhisperServer : IDisposable
                      "-m", modelPath,
                      "--host", "127.0.0.1",
                      "--port", port.ToString(),
-                     "-t", Math.Max(4, Environment.ProcessorCount - 2).ToString()
+                     "-t", ThreadCount().ToString()
                  })
         {
             startInfo.ArgumentList.Add(arg);
@@ -180,9 +206,25 @@ public sealed class WhisperServer : IDisposable
         process.OutputDataReceived += (_, e) => { if (e.Data != null) Log.Write($"[whisper-server] {e.Data}"); };
         process.ErrorDataReceived += (_, e) => { if (e.Data != null) Log.Write($"[whisper-server] {e.Data}"); };
 
+        var startedAt = Stopwatch.StartNew();
+
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
+
+        try
+        {
+            // Dictation is an errand run on the user's behalf; it must never
+            // outrank what they are actually doing. This costs nothing on the
+            // GPU path and keeps the desktop responsive if it ever falls back
+            // to the CPU, where a transcription takes minutes.
+            process.PriorityClass = ProcessPriorityClass.BelowNormal;
+        }
+        catch (Exception ex)
+        {
+            // Racing a process that exited immediately; StartAsync reports that.
+            Log.Write($"Could not lower whisper-server priority: {ex.Message}");
+        }
 
         lock (_stateGate)
         {
@@ -192,7 +234,8 @@ public sealed class WhisperServer : IDisposable
         }
 
         await WaitUntilReadyAsync(process, port, cancellation).ConfigureAwait(false);
-        Log.Write($"whisper-server ready on port {port} with {model}.");
+        Log.Write($"whisper-server ready on port {port} with {model} " +
+                  $"in {startedAt.Elapsed.TotalSeconds:0.0}s.");
     }
 
     /// <summary>
@@ -229,6 +272,15 @@ public sealed class WhisperServer : IDisposable
 
         throw new WhisperFailedException("whisper-server did not become ready within 120 seconds.");
     }
+
+    /// <summary>
+    /// CPU threads for whisper. The model runs on the GPU, where encoding ten
+    /// seconds of audio measures about half a second - the same with four
+    /// threads as with fourteen. The old ProcessorCount - 2 therefore bought
+    /// nothing and claimed all but two cores of the machine, which is what left
+    /// the desktop crawling whenever a dictation ran.
+    /// </summary>
+    private static int ThreadCount() => Math.Clamp(Environment.ProcessorCount - 2, 2, 4);
 
     private static int FreePort()
     {
