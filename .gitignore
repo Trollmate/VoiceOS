@@ -3,3 +3,6 @@ obj/
 runtime/
 *.user
 dist/
+
+# Local backup archives (VoiceOS.zip is a 2 GB snapshot of the tree, runtime included).
+*.zip
