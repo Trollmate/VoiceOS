@@ -32,7 +32,6 @@
                          Background="Transparent"
                          BorderThickness="0"
                          Margin="8,0"
-                         SelectedIndex="0"
                          SelectionChanged="OnNavChanged">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">

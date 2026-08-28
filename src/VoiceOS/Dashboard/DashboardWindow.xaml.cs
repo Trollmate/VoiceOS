@@ -13,7 +13,12 @@ public partial class DashboardWindow : Window
     public DashboardWindow()
     {
         InitializeComponent();
-        ShowPane(0);
+
+        // Selecting the first tab has to wait until the window is built. Setting
+        // SelectedIndex in the XAML instead raised SelectionChanged as the nav
+        // list itself finished loading, which ran ShowPane before the Detail
+        // pane further down the file existed - so opening the dashboard threw.
+        Nav.SelectedIndex = 0;
     }
 
     private void OnNavChanged(object sender, SelectionChangedEventArgs e) => ShowPane(Nav.SelectedIndex);
