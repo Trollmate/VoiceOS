@@ -21,13 +21,51 @@ public sealed class WhisperServer : IDisposable
 
     public static WhisperServer Shared => Instance.Value;
 
+    /// <summary>
+    /// How long the model may sit unused before it is handed back. Resident, it
+    /// holds just under 2 GB of VRAM - measured at 1975 MiB for large-v3-turbo -
+    /// which is a quarter of an 8 GB card that a game would rather have.
+    /// Reloading costs a few seconds, and StartListening asks for it on
+    /// key-down, so that wait lands while the user is still speaking.
+    /// </summary>
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The same, once something else on the GPU is short of memory. Waiting out
+    /// the full timeout there is what makes everything stutter, so the model
+    /// leaves promptly instead - but not so promptly that dictating twice in a
+    /// row while a game runs reloads it each time.
+    /// </summary>
+    private static readonly TimeSpan PressuredIdleTimeout = TimeSpan.FromSeconds(45);
+
+    /// <summary>
+    /// Free VRAM below which the card counts as under pressure. Comfortably
+    /// more than the model needs to load, so the decision is about other
+    /// applications wanting memory rather than about our own.
+    /// </summary>
+    private const long PressureFreeMebibytes = 1500;
+
+    private static readonly TimeSpan IdleCheckInterval = TimeSpan.FromSeconds(20);
+
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(10) };
     private readonly SemaphoreSlim _startGate = new(1, 1);
     private readonly object _stateGate = new();
+    private readonly System.Threading.Timer _idleTimer;
 
     private Process? _process;
     private int _port;
     private string? _loadedModel;
+
+    /// <summary>When the model was last loaded or used, for the idle release.</summary>
+    private DateTime _lastUsedUtc = DateTime.UtcNow;
+
+    /// <summary>Transcriptions in flight; the model is never released under one.</summary>
+    private int _inFlight;
+
+    private WhisperServer()
+    {
+        _idleTimer = new System.Threading.Timer(_ => ReleaseIfIdle(), null, IdleCheckInterval, IdleCheckInterval);
+    }
 
     /// <summary>Where the runtime lives, or null if setup hasn't been run.</summary>
     public static string? RuntimeDirectory
@@ -84,6 +122,21 @@ public sealed class WhisperServer : IDisposable
     }
 
     public async Task<string> TranscribeAsync(string wavPath, CancellationToken cancellation = default)
+    {
+        Interlocked.Increment(ref _inFlight);
+
+        try
+        {
+            return await SendAsync(wavPath, cancellation).ConfigureAwait(false);
+        }
+        finally
+        {
+            _lastUsedUtc = DateTime.UtcNow;
+            Interlocked.Decrement(ref _inFlight);
+        }
+    }
+
+    private async Task<string> SendAsync(string wavPath, CancellationToken cancellation)
     {
         await EnsureRunningAsync(cancellation).ConfigureAwait(false);
 
@@ -147,6 +200,48 @@ public sealed class WhisperServer : IDisposable
             if (IsHealthy()) return;
             StopProcess();
             await StartAsync(cancellation).ConfigureAwait(false);
+        }
+        finally
+        {
+            _startGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Unloads the model once it has gone unused, so its VRAM goes back to
+    /// whatever else wants the card. The next dictation reloads it; the
+    /// key-down prewarm means that reload overlaps the user speaking.
+    /// </summary>
+    private void ReleaseIfIdle()
+    {
+        // Never interrupt a transcription, and never race a start already under way.
+        if (Volatile.Read(ref _inFlight) > 0) return;
+        if (!_startGate.Wait(0)) return;
+
+        try
+        {
+            if (Volatile.Read(ref _inFlight) > 0) return;
+
+            lock (_stateGate)
+            {
+                if (_process is null) return;
+            }
+
+            var free = Interop.GpuMemory.FreeMebibytes();
+            var pressured = free is not null && free < PressureFreeMebibytes;
+            var timeout = pressured ? PressuredIdleTimeout : IdleTimeout;
+            var idleFor = DateTime.UtcNow - _lastUsedUtc;
+
+            if (idleFor < timeout) return;
+
+            StopProcess();
+
+            Log.Write($"Model unloaded after {idleFor.TotalMinutes:0.0} min idle" +
+                      $"{(pressured ? $" (only {free} MiB VRAM free)" : "")}, releasing its VRAM.");
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Idle release failed: {ex.Message}");
         }
         finally
         {
@@ -234,6 +329,7 @@ public sealed class WhisperServer : IDisposable
         }
 
         await WaitUntilReadyAsync(process, port, cancellation).ConfigureAwait(false);
+        _lastUsedUtc = DateTime.UtcNow;
         Log.Write($"whisper-server ready on port {port} with {model} " +
                   $"in {startedAt.Elapsed.TotalSeconds:0.0}s.");
     }
@@ -325,6 +421,7 @@ public sealed class WhisperServer : IDisposable
 
     public void Dispose()
     {
+        _idleTimer.Dispose();
         StopProcess();
         _http.Dispose();
         _startGate.Dispose();
