@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using Microsoft.Win32;
 using VoiceOS.Audio;
 using VoiceOS.Data;
 using VoiceOS.Input;
@@ -13,9 +12,6 @@ namespace VoiceOS.Dashboard;
 
 public partial class SettingsPane : UserControl
 {
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string RunValueName = "VoiceOS";
-
     /// <summary>Models the setup script knows how to fetch.</summary>
     private static readonly (string Label, string File)[] Models =
     [
@@ -50,7 +46,7 @@ public partial class SettingsPane : UserControl
         var modelIndex = Array.FindIndex(Models, m => m.File == Settings.Current.Model);
         ModelBox.SelectedIndex = modelIndex >= 0 ? modelIndex : 0;
 
-        StartupCheck.IsChecked = IsStartupEnabled();
+        StartupCheck.IsChecked = StartupRegistration.IsEnabled;
 
         UpdateRuntimeStatus();
 
@@ -159,40 +155,20 @@ public partial class SettingsPane : UserControl
 
     private void OnStartupToggled(object sender, RoutedEventArgs e)
     {
-        var enable = StartupCheck.IsChecked == true;
-
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-            if (key == null) return;
-
-            if (enable)
-            {
-                var exe = Environment.ProcessPath;
-                if (exe != null) key.SetValue(RunValueName, $"\"{exe}\"");
-            }
-            else
-            {
-                key.DeleteValue(RunValueName, throwOnMissingValue: false);
-            }
+            if (StartupCheck.IsChecked == true) StartupRegistration.Enable();
+            else StartupRegistration.Disable();
         }
         catch (Exception ex)
         {
-            Log.Write($"Could not update startup entry: {ex.Message}");
-            StartupCheck.IsChecked = IsStartupEnabled();
+            Log.Write($"Could not update the startup entry: {ex}");
         }
-    }
-
-    private static bool IsStartupEnabled()
-    {
-        try
+        finally
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue(RunValueName) != null;
-        }
-        catch
-        {
-            return false;
+            // Show what the registry now says rather than what was clicked, so a
+            // toggle that did not take is visible instead of silently assumed.
+            StartupCheck.IsChecked = StartupRegistration.IsEnabled;
         }
     }
 

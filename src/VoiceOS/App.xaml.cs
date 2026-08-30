@@ -50,6 +50,10 @@ public partial class App : Application
         _tray.DashboardRequested += ShowDashboard;
         _tray.QuitRequested += Shutdown;
 
+        // If this copy is running, this is the copy that should start with
+        // Windows; an entry left pointing at an older location is repointed.
+        StartupRegistration.RepairIfStale();
+
         // Load the model now rather than during the user's first dictation,
         // which used to stall for the best part of fifteen seconds after they
         // released the key. Delayed a little so it does not compete with
