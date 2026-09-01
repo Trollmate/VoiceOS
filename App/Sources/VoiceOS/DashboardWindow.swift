@@ -7,13 +7,35 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
 
     func show() {
-        if window == nil { makeWindow() }
-        // Become a regular app while a window is open so it fronts reliably and
-        // gets a dock icon; revert to accessory when the window closes.
+        // Becoming a regular app has to happen first and be given a turn of the
+        // runloop to take effect. Asking an accessory app to front a window in
+        // the same pass leaves the window created but behind everything, which
+        // looks exactly like nothing happening.
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-        window?.center()
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.window == nil { self.makeWindow() }
+            guard let window = self.window else { return }
+
+            NSApp.unhide(nil)
+            NSApp.activate(ignoringOtherApps: true)
+
+            window.center()
+            // orderFrontRegardless, not just makeKeyAndOrderFront. Since macOS
+            // 14 an app that is not already frontmost cannot simply take focus,
+            // and the ordinary call quietly does nothing at all.
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+
+            // A brief lift above normal windows, dropped again on the next
+            // pass. Without it the window can still land underneath whatever
+            // the user was working in, which reads as "it did not open".
+            window.level = .floating
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                window.level = .normal
+            }
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

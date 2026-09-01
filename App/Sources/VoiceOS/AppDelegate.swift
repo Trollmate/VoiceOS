@@ -8,17 +8,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var dashboard = DashboardWindowController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+
+        // The dashboard opens on every launch, and it does so BEFORE anything
+        // else is set up. Everything below this can block: the microphone
+        // permission prompt, the accessibility prompt, the audio engine warming
+        // up, a socket the speech tool is not answering on. Any one of those
+        // stalling means the window never appears, which looks like a broken
+        // feature rather than something merely waiting its turn.
+        //
+        // "--no-dashboard" suppresses it, and so does turning the setting off,
+        // for a login-item launch that should stay out of the way.
+        let suppressed = CommandLine.arguments.contains("--no-dashboard")
+        let wanted = UserDefaults.standard.object(forKey: "openDashboardAtLaunch") as? Bool ?? true
+        if !suppressed && wanted {
+            dashboard.show()
+        }
         setupStatusItem()
         requestPermissions()
 
-        // A hands-free mode already owns the microphone. Letting push-to-talk
-        // start a second recorder on the same input left both stuck open.
+        // Push-to-talk always wins. A hands-free mode owns the microphone, so
+        // it is closed first — two recorders on one input left both stuck open —
+        // but the key is never simply ignored, which used to strand him inside
+        // the review state with no way back to ordinary dictation.
         hotkey.onKeyDown = { [weak self] mode in
-            guard !ConversationController.shared.isActive else { return }
-            self?.controller.startListening(mode: mode)
+            guard let self else { return }
+            if ConversationController.shared.isActive {
+                ConversationController.shared.stop(reason: nil)
+                // A beat for the audio engine to let go of the input before a
+                // second one claims it.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                    self.controller.startListening(mode: mode)
+                }
+                return
+            }
+            self.controller.startListening(mode: mode)
         }
         hotkey.onKeyUp = { [weak self] in
-            guard !ConversationController.shared.isActive else { return }
             self?.controller.stopAndTranscribe()
         }
         hotkey.onCancel = { [weak self] in self?.controller.cancel() }
@@ -31,14 +56,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The speaking shortcuts are registered system-wide, so they work while
         // the dashboard is closed.
         VoiceClaudeShortcuts.shared.start()
+        // Watches for a spoken reply that ended in a question, and opens the
+        // microphone by itself. Runs whether or not conversation mode is on.
+        ConversationController.shared.startQuestionWatch()
 
         // The audio engine takes a moment to come up; doing it now means the
         // first dictation of the session starts as fast as every later one.
         controller.prewarm()
 
-        if CommandLine.arguments.contains("--dashboard") {
-            DispatchQueue.main.async { [weak self] in self?.dashboard.show() }
-        }
+    }
+
+    /// Clicking the app when it is already running does not launch it again —
+    /// macOS simply reactivates it, and none of the launch code above runs. That
+    /// is why opening the app a second time appeared to do nothing at all. This
+    /// is the hook that fires instead, and it opens the dashboard the same way.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        dashboard.show()
+        return true
     }
 
     private func setupStatusItem() {

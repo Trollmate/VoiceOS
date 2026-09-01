@@ -20,6 +20,8 @@ final class DictationController {
 
     /// Brings the audio engine up before it is needed, so the first press does
     /// not wait for it.
+    /// Kept as a call site so the launch sequence reads the same, but the
+    /// warm-up itself now does nothing. See `AudioRecorder.warmUp`.
     func prewarm() { recorder.warmUp() }
 
     func startListening(mode: DictationMode = .normal) {

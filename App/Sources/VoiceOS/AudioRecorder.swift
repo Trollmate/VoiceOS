@@ -42,10 +42,23 @@ final class AudioRecorder {
     /// Two costs stand between a key press and recording: constructing the
     /// engine graph, and waking the input device. Only the second one requires
     /// holding the microphone, so only the first is paid ahead of time here.
-    func warmUp() {
-        guard !isWarm else { return }
-        engine.prepare()
-    }
+    /// Preallocating the audio graph is deliberately not done any more.
+    ///
+    /// `AVAudioEngine.prepare()` on an engine with nothing attached to it
+    /// reaches for the default input device and initialises the whole graph. On
+    /// this machine that fails, and it fails in the worst available way: it
+    /// raises an Objective-C exception, which Swift cannot catch. On the main
+    /// thread it stalled the rest of the launch; moved to a background thread it
+    /// terminated the process outright.
+    ///
+    /// The only thing it ever bought was a slightly faster first dictation of
+    /// the session, because `start()` builds the tap itself anyway. That is not
+    /// worth an uncatchable crash, so the warm-up is now a deliberate no-op and
+    /// the first dictation builds the graph like every other one.
+    ///
+    /// If you want it back, do not call `prepare()` on an empty engine — attach
+    /// the input node and install the tap first, the way `beginTap()` does.
+    func warmUp() {}
 
     func start() throws {
         guard !isRecording else { return }

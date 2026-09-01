@@ -273,6 +273,12 @@ struct SettingsView: View {
                         .onChange(of: language) { Settings.language = $0 }
                     }
                     Divider().padding(.leading, 16)
+                    SettingsRow(label: "Open the mic when Claude asks",
+                                caption: "When a spoken reply ends in a question, the microphone opens on its own. Say “stop” to put your words on screen, then “send”. If nothing is said within ten seconds it closes again.") {
+                        Toggle("", isOn: $prefs.autoOpenOnQuestion)
+                            .labelsHidden().toggleStyle(.switch)
+                    }
+                    Divider().padding(.leading, 16)
                     SettingsRow(label: "Short dictations stay plain",
                                 caption: "One or two words get no capital and no full stop, so they drop into a sentence as-is. Longer dictations are untouched, and \"?\" or \"!\" always survive.") {
                         Toggle("", isOn: $prefs.plainShortFragments)

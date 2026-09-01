@@ -19,6 +19,7 @@ final class Prefs: ObservableObject {
     @Published var selectedMicUID: String { didSet { UserDefaults.standard.set(selectedMicUID, forKey: "selectedMicUID") } }
     @Published var keepCallAudio: Bool { didSet { UserDefaults.standard.set(keepCallAudio, forKey: "keepCallAudio") } }
     @Published var plainShortFragments: Bool { didSet { UserDefaults.standard.set(plainShortFragments, forKey: "plainShortFragments") } }
+    @Published var autoOpenOnQuestion: Bool { didSet { UserDefaults.standard.set(autoOpenOnQuestion, forKey: "autoOpenOnQuestion") } }
     /// Command ids the user has switched off. Absent = on, so a newly added
     /// command is enabled by default.
     @Published var disabledCommands: Set<String> {
@@ -35,6 +36,7 @@ final class Prefs: ObservableObject {
         selectedMicUID = UserDefaults.standard.string(forKey: "selectedMicUID") ?? ""
         keepCallAudio = UserDefaults.standard.object(forKey: "keepCallAudio") as? Bool ?? false
         plainShortFragments = UserDefaults.standard.object(forKey: "plainShortFragments") as? Bool ?? true
+        autoOpenOnQuestion = UserDefaults.standard.object(forKey: "autoOpenOnQuestion") as? Bool ?? true
         disabledCommands = Set(UserDefaults.standard.stringArray(forKey: "disabledCommands") ?? [])
         dictionary = Prefs.load("dictionary")
         snippets = Prefs.load("snippets")
@@ -250,7 +252,9 @@ enum TextProcessor {
                 result = result.prefix(1).lowercased() + result.dropFirst()
             }
         }
-        return result
+        // A fragment is being dropped into the middle of a sentence, so it needs
+        // the space that would otherwise be typed by hand straight afterwards.
+        return result + " "
     }
 
     private static func wordCount(_ text: String) -> Int {
