@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.Win32;
 
 namespace VoiceOS.Data;
@@ -58,8 +59,13 @@ public static class StartupRegistration
     }
 
     /// <summary>
-    /// Points an existing entry at wherever the app now lives. Called at
-    /// startup: if this copy is running, this is the copy that should start.
+    /// Repoints the entry when the copy it names has gone, which is what
+    /// happens when the app is moved or reinstalled elsewhere.
+    ///
+    /// Only when that copy has gone. Repointing whenever the paths merely
+    /// differ meant whichever copy ran most recently claimed the entry, so a
+    /// build folder run once for testing quietly took startup away from the
+    /// installed application.
     /// </summary>
     public static void RepairIfStale()
     {
@@ -68,16 +74,22 @@ public static class StartupRegistration
             if (StoredCommand() is not { } stored || Command is not { } command) return;
             if (string.Equals(stored, command, StringComparison.OrdinalIgnoreCase)) return;
 
+            var recorded = Unquote(stored);
+            if (recorded.Length > 0 && File.Exists(recorded)) return;
+
             using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
             run?.SetValue(ValueName, command);
 
-            Log.Write($"Startup entry repointed from {stored} to {command}.");
+            Log.Write($"Startup entry repointed from {stored} (missing) to {command}.");
         }
         catch (Exception ex)
         {
             Log.Write($"Could not repair the startup entry: {ex.Message}");
         }
     }
+
+    /// <summary>The bare path out of a Run value, which is quoted for its spaces.</summary>
+    private static string Unquote(string command) => command.Trim().Trim('"');
 
     private static string? StoredCommand()
     {
