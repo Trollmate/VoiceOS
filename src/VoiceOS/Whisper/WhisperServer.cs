@@ -56,6 +56,16 @@ public sealed class WhisperServer : IDisposable
     private int _port;
     private string? _loadedModel;
 
+    /// <summary>
+    /// Whether the server is actually listening. Distinct from holding a
+    /// Process: spawning one is instant, and the model behind it takes five to
+    /// eleven seconds to load. Treating the two as the same meant a dictation
+    /// that overlapped a prewarm sailed past the wait and posted to a port
+    /// nothing was listening on yet, which surfaced as "Transcription failed"
+    /// until the load happened to finish.
+    /// </summary>
+    private bool _ready;
+
     /// <summary>When the model was last loaded or used, for the idle release.</summary>
     private DateTime _lastUsedUtc = DateTime.UtcNow;
 
@@ -120,6 +130,17 @@ public sealed class WhisperServer : IDisposable
             }
         });
     }
+
+    /// <summary>Loaded, listening, and holding the model the user has selected.</summary>
+    public bool IsModelReady => IsHealthy();
+
+    /// <summary>
+    /// Completes once the model is loaded and answering, starting it if needed.
+    /// Unlike <see cref="Prewarm"/> this can be awaited and reports failure, so
+    /// the overlay can show the wait and say if it came to nothing.
+    /// </summary>
+    public Task EnsureReadyAsync(CancellationToken cancellation = default) =>
+        EnsureRunningAsync(cancellation);
 
     public async Task<string> TranscribeAsync(string wavPath, CancellationToken cancellation = default)
     {
@@ -254,7 +275,8 @@ public sealed class WhisperServer : IDisposable
     {
         lock (_stateGate)
         {
-            return _process is { HasExited: false }
+            return _ready
+                   && _process is { HasExited: false }
                    && _loadedModel == Settings.Current.Model;
         }
     }
@@ -326,9 +348,17 @@ public sealed class WhisperServer : IDisposable
             _process = process;
             _port = port;
             _loadedModel = model;
+            _ready = false;
         }
 
         await WaitUntilReadyAsync(process, port, cancellation).ConfigureAwait(false);
+
+        lock (_stateGate)
+        {
+            // Only now will IsHealthy let a transcription through.
+            if (ReferenceEquals(_process, process)) _ready = true;
+        }
+
         _lastUsedUtc = DateTime.UtcNow;
         Log.Write($"whisper-server ready on port {port} with {model} " +
                   $"in {startedAt.Elapsed.TotalSeconds:0.0}s.");
@@ -395,6 +425,7 @@ public sealed class WhisperServer : IDisposable
             process = _process;
             _process = null;
             _loadedModel = null;
+            _ready = false;
         }
 
         if (process == null) return;

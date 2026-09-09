@@ -37,6 +37,43 @@
                                        Visibility="Collapsed"
                                        VerticalAlignment="Center" />
 
+                <!-- Preparing: the model is still loading -->
+                <StackPanel x:Name="PreparePanel" Orientation="Horizontal"
+                            Visibility="Collapsed"
+                            VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <Path x:Name="Spinner" Width="15" Height="15" Stretch="Uniform"
+                          Data="M 7,0 A 7,7 0 1 1 0,7"
+                          Stroke="#D9FFFFFF" StrokeThickness="1.8"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          VerticalAlignment="Center"
+                          RenderTransformOrigin="0.5,0.5">
+                        <Path.RenderTransform>
+                            <RotateTransform />
+                        </Path.RenderTransform>
+                    </Path>
+                    <TextBlock Text="Loading model&#x2026;"
+                               Margin="9,0,0,0"
+                               FontSize="12" FontWeight="Medium"
+                               Foreground="#E6FFFFFF"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+
+                <!-- Ready: the load a tap started has finished -->
+                <StackPanel x:Name="ReadyPanel" Orientation="Horizontal"
+                            Visibility="Collapsed"
+                            VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <TextBlock Text="&#xE73E;"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="13"
+                               Foreground="#59D98C"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="Model ready"
+                               Margin="8,0,0,0"
+                               FontSize="12" FontWeight="Medium"
+                               Foreground="#E6FFFFFF"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+
                 <!-- Processing: three pulsing dots -->
                 <StackPanel x:Name="Dots" Orientation="Horizontal"
                             Visibility="Collapsed"

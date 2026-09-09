@@ -17,7 +17,14 @@ namespace VoiceOS.Overlay;
 public partial class OverlayWindow : Window
 {
     private Storyboard? _dotsStoryboard;
+    private Storyboard? _spinnerStoryboard;
     private DispatcherTimerBridge? _hideTimer;
+
+    /// <summary>
+    /// What the pill is currently showing. The dictation cycle needs it to tell
+    /// a load it started from one that is already showing something else.
+    /// </summary>
+    public OverlayState State { get; private set; } = OverlayState.Hidden;
 
     /// <summary>How long one of the pill's contents takes to cross-fade.</summary>
     private static readonly Duration ContentFade = new(TimeSpan.FromSeconds(0.16));
@@ -81,16 +88,51 @@ public partial class OverlayWindow : Window
 
     private void ApplyState(OverlayState state, string? message)
     {
+        State = state;
+
         if (state == OverlayState.Error) ErrorText.Text = message ?? "Something went wrong";
         if (state == OverlayState.Listening) Waveform.Reset();
 
+        SetShown(PreparePanel, state == OverlayState.Preparing);
         SetShown(Waveform, state == OverlayState.Listening);
         SetShown(Dots, state == OverlayState.Processing);
         SetShown(Check, state == OverlayState.Done);
+        SetShown(ReadyPanel, state == OverlayState.Ready);
         SetShown(ErrorPanel, state == OverlayState.Error);
 
         if (state == OverlayState.Processing) StartDots();
         else StopDots();
+
+        if (state == OverlayState.Preparing) StartSpinner();
+        else StopSpinner();
+    }
+
+    /// <summary>
+    /// Turns the arc while the model loads. A load runs five to eleven seconds,
+    /// which is long enough that a still pill reads as a hung one.
+    /// </summary>
+    private void StartSpinner()
+    {
+        if (_spinnerStoryboard != null) return;
+
+        var turn = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9))
+        {
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+
+        Storyboard.SetTarget(turn, Spinner);
+        Storyboard.SetTargetProperty(turn,
+            new PropertyPath("(UIElement.RenderTransform).(RotateTransform.Angle)"));
+
+        _spinnerStoryboard = new Storyboard();
+        _spinnerStoryboard.Children.Add(turn);
+        _spinnerStoryboard.Begin();
+    }
+
+    private void StopSpinner()
+    {
+        _spinnerStoryboard?.Stop();
+        _spinnerStoryboard = null;
     }
 
     /// <summary>
@@ -194,7 +236,9 @@ public partial class OverlayWindow : Window
         {
             Hide();
             StopDots();
+            StopSpinner();
             Waveform.Reset();
+            State = OverlayState.Hidden;
         };
         BeginAnimation(OpacityProperty, fade);
     }

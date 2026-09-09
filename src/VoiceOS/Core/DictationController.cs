@@ -26,6 +26,12 @@ public sealed class DictationController : IDisposable
     private string _targetAppName = "Unknown";
     private volatile bool _busy;
 
+    /// <summary>
+    /// Identifies the current wait for the model, so a later key press takes
+    /// ownership of the pill and an earlier wait finishing cannot reopen it.
+    /// </summary>
+    private int _prepareToken;
+
     /// <summary>Minimum viable capture: 0.3 s and 4800 samples, as on macOS.</summary>
     private const double MinDurationSeconds = 0.3;
     private const int MinSamples = 4800;
@@ -48,13 +54,6 @@ public sealed class DictationController : IDisposable
         {
             _recorder.Start();
             _startedAt = DateTime.Now;
-            OnUi(() => _overlay.ShowState(OverlayState.Listening));
-
-            // Usually a no-op, since the model is loaded at startup. It matters
-            // when the model has just been changed in Settings: loading it now
-            // hides the wait behind the user speaking, rather than adding it to
-            // the pause after they release the key.
-            WhisperServer.Shared.Prewarm();
         }
         catch (Exception ex)
         {
@@ -64,6 +63,83 @@ public sealed class DictationController : IDisposable
                 _overlay.ShowState(OverlayState.Error, "Microphone unavailable");
                 _overlay.HideAfter(1.6);
             });
+            return;
+        }
+
+        // Recording begins either way, so nothing said while the model loads is
+        // lost. What differs is what the pill shows: the waveform when a
+        // transcription could happen now, the loading spinner when it could not.
+        if (WhisperServer.Shared.IsModelReady)
+        {
+            OnUi(() => _overlay.ShowState(OverlayState.Listening));
+            return;
+        }
+
+        OnUi(() => _overlay.ShowState(OverlayState.Preparing));
+        WaitForModel();
+    }
+
+    /// <summary>
+    /// Loads the model and moves the pill on once it answers: into the waveform
+    /// if the key is still down, or a brief "Model ready" if the key was only
+    /// tapped to wake the app up.
+    /// </summary>
+    private void WaitForModel()
+    {
+        var token = Interlocked.Increment(ref _prepareToken);
+
+        Task.Run(async () =>
+        {
+            string? failure = null;
+
+            try
+            {
+                await WhisperServer.Shared.EnsureReadyAsync().ConfigureAwait(false);
+            }
+            catch (WhisperMissingException ex)
+            {
+                failure = "Model not found - run setup.ps1";
+                Log.Write(ex.Message);
+            }
+            catch (Exception ex)
+            {
+                failure = "Model failed to load";
+                Log.Write($"Model load failed: {ex}");
+            }
+
+            OnUi(() => OnModelSettled(token, failure));
+        });
+    }
+
+    private void OnModelSettled(int token, string? failure)
+    {
+        // A later press owns the pill now; this wait has been superseded.
+        if (Volatile.Read(ref _prepareToken) != token) return;
+
+        if (failure != null)
+        {
+            // Nothing can come of the recording now, so end it here rather than
+            // letting the key release start a transcription bound to fail too.
+            if (_recorder.IsRecording) _recorder.Stop();
+
+            _overlay.UpdateState(OverlayState.Error, failure);
+            _overlay.HideAfter(2.5);
+            return;
+        }
+
+        // Still holding the key: hand the pill over to the waveform.
+        if (_recorder.IsRecording)
+        {
+            _overlay.UpdateState(OverlayState.Listening);
+            return;
+        }
+
+        // Only a tap, and the pill has shown the wait ever since. Say the wait
+        // is over rather than just vanishing.
+        if (_overlay.State == OverlayState.Preparing)
+        {
+            _overlay.UpdateState(OverlayState.Ready);
+            _overlay.HideAfter(1.2);
         }
     }
 
@@ -74,10 +150,15 @@ public sealed class DictationController : IDisposable
         var samples = _recorder.Stop();
         var duration = (DateTime.Now - _startedAt).TotalSeconds;
 
-        // Ignore accidental taps.
+        // Ignore accidental taps - except that a tap during a load is how the
+        // user asks for the model to be woken up, so the pill stays on the wait
+        // and OnModelSettled closes it with "Model ready".
         if (duration < MinDurationSeconds || samples.Length < MinSamples)
         {
-            OnUi(() => _overlay.HideAfter());
+            OnUi(() =>
+            {
+                if (_overlay.State != OverlayState.Preparing) _overlay.HideAfter();
+            });
             return;
         }
 
@@ -154,9 +235,16 @@ public sealed class DictationController : IDisposable
 
     public void Cancel()
     {
-        if (!_recorder.IsRecording) return;
-        _recorder.Stop();
-        OnUi(() => _overlay.HideAfter());
+        var wasRecording = _recorder.IsRecording;
+        if (wasRecording) _recorder.Stop();
+
+        // Whatever the model does now, it no longer owns the pill.
+        Interlocked.Increment(ref _prepareToken);
+
+        OnUi(() =>
+        {
+            if (wasRecording || _overlay.State == OverlayState.Preparing) _overlay.HideAfter();
+        });
     }
 
     private void OnLevel(float level) => OnUi(() => _overlay.PushLevel(level));
