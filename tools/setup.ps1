@@ -1,8 +1,68 @@
-# Downloads the whisper.cpp Windows runtime and a model into runtime/.
+﻿# Downloads the whisper.cpp Windows runtime and a model into runtime/.
 # No C++ toolchain required - uses the official prebuilt release binaries.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+# Windows PowerShell 5.1's Invoke-WebRequest parses every response with the old
+# Internet Explorer engine unless told not to, and a recent Windows security
+# update makes it stop and ask for confirmation first. Run non-interactively
+# that prompt fails outright; run interactively it derails the script. So every
+# web call here passes -UseBasicParsing.
+#
+# The downloads themselves go through curl.exe, which ships with Windows 10 and
+# later: it streams straight to disk, shows progress, and can resume a transfer
+# that broke part way - which matters for a 1.6 GB model on a flaky connection.
+function Save-Download {
+    param(
+        [Parameter(Mandatory)] [string] $Url,
+        [Parameter(Mandatory)] [string] $Destination,
+        [long] $ExpectedBytes = 0
+    )
+
+    $partial = "$Destination.part"
+
+    # A .part left complete by an earlier run needs no request at all; asking the
+    # server to resume past its end is an error rather than a no-op.
+    $complete = $ExpectedBytes -gt 0 -and (Test-Path $partial) -and
+                (Get-Item $partial).Length -eq $ExpectedBytes
+
+    if (-not $complete) {
+        $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+
+        if ($curl) {
+            # -f fails on an HTTP error instead of saving the error page as the
+            # file; -C - resumes from whatever .part is already on disk.
+            & $curl.Source -L -f --retry 3 --retry-delay 2 -C - -o $partial $Url
+            if ($LASTEXITCODE -ne 0) {
+                throw "Download failed (curl exit code $LASTEXITCODE): $Url. Run this again to resume."
+            }
+        } else {
+            Invoke-WebRequest -Uri $Url -OutFile $partial -UseBasicParsing
+        }
+    }
+
+    if ($ExpectedBytes -gt 0) {
+        $actual = (Get-Item $partial).Length
+        if ($actual -ne $ExpectedBytes) {
+            throw "Download incomplete: $actual of $ExpectedBytes bytes. Run this again to resume."
+        }
+    }
+
+    Move-Item $partial $Destination -Force
+}
+
+# Size as the server reports it, so a truncated download is caught rather than
+# handed to whisper as a model. Zero if the server will not say.
+function Get-RemoteSize([string] $Url) {
+    try {
+        $head = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing
+        return [long]($head.Headers['Content-Length'] | Select-Object -First 1)
+    } catch {
+        return 0
+    }
+}
 
 $root = Split-Path -Parent $PSScriptRoot
 $runtime = Join-Path $root 'runtime'
@@ -21,7 +81,7 @@ if ((Test-Path $cliPath) -and (Test-Path $serverPath)) {
 } else {
     Write-Host "Querying latest whisper.cpp release..." -ForegroundColor Cyan
     $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest' `
-        -Headers @{ 'User-Agent' = 'VoiceOS-Setup' }
+        -Headers @{ 'User-Agent' = 'VoiceOS-Setup' } -UseBasicParsing
 
     # Prefer the CUDA 12 build: it is the only one that ships the cuBLAS DLLs, so
     # it runs on the GPU without a CUDA toolkit installed. The 11.8 archive omits
@@ -44,7 +104,7 @@ if ((Test-Path $cliPath) -and (Test-Path $serverPath)) {
 
     Write-Host "Downloading $($asset.name) ($([math]::Round($asset.size/1MB,1)) MB)..." -ForegroundColor Cyan
     $zip = Join-Path $env:TEMP $asset.name
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip
+    Save-Download -Url $asset.browser_download_url -Destination $zip -ExpectedBytes $asset.size
 
     Write-Host "Extracting..." -ForegroundColor Cyan
     $staging = Join-Path $env:TEMP ('whisper-extract-' + [guid]::NewGuid().ToString('N'))
@@ -79,10 +139,10 @@ if (Test-Path $modelPath) {
     Write-Host "$modelName already present ($mb MB), skipping." -ForegroundColor DarkGray
 } else {
     $url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$modelName"
-    Write-Host "Downloading $modelName (~1.6 GB) - this takes a while..." -ForegroundColor Cyan
-    $tmp = "$modelPath.part"
-    Invoke-WebRequest -Uri $url -OutFile $tmp
-    Move-Item $tmp $modelPath -Force
+    $size = Get-RemoteSize $url
+    $label = if ($size -gt 0) { '{0:N0} MB' -f ($size / 1MB) } else { '~1.6 GB' }
+    Write-Host "Downloading $modelName ($label) - this takes a while..." -ForegroundColor Cyan
+    Save-Download -Url $url -Destination $modelPath -ExpectedBytes $size
     Write-Host "Model ready." -ForegroundColor Green
 }
 
