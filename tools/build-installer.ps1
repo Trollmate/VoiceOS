@@ -36,22 +36,50 @@ $project = Join-Path $root 'src\VoiceOS\VoiceOS.csproj'
 $script  = Join-Path $root 'installer\VoiceOS.iss'
 
 function Find-Iscc {
-    $candidates = @(
-        "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
-        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-    )
-    foreach ($candidate in $candidates) {
-        if ($candidate -and (Test-Path $candidate)) { return $candidate }
+    # Inno registers its own uninstall entry, and that is the reliable answer:
+    # it covers a per-user install - which is what winget does by default,
+    # landing in %LOCALAPPDATA%\Programs rather than Program Files - and
+    # whichever major version happens to be present.
+    $registryRoots = foreach ($hive in 'HKLM:', 'HKCU:') {
+        foreach ($branch in 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+                            'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall') {
+            $keys = Get-ChildItem (Join-Path $hive $branch) -ErrorAction SilentlyContinue |
+                    Where-Object { $_.PSChildName -like 'Inno Setup*' }
+            foreach ($key in $keys) {
+                (Get-ItemProperty $key.PSPath -ErrorAction SilentlyContinue).InstallLocation
+            }
+        }
     }
-    $onPath = Get-Command iscc.exe -ErrorAction SilentlyContinue
-    if ($onPath) { return $onPath.Source }
+
+    $folderRoots = foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:LOCALAPPDATA\Programs")) {
+        if ($base) { foreach ($version in 7, 6) { Join-Path $base "Inno Setup $version" } }
+    }
+
+    foreach ($root in (@($registryRoots) + @($folderRoots) | Where-Object { $_ })) {
+        $candidate = Join-Path $root 'ISCC.exe'
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return (Resolve-Path -LiteralPath $candidate).Path
+        }
+    }
+
+    $onPath = Get-Command 'ISCC.exe' -CommandType Application -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+    if ($onPath -and $onPath.Source -and (Test-Path -LiteralPath $onPath.Source -PathType Leaf)) {
+        return $onPath.Source
+    }
+
     return $null
 }
 
 $iscc = Find-Iscc
-if (-not $iscc) {
-    throw "Inno Setup 6 was not found. Install it from https://jrsoftware.org/isdl.php " +
-          "(or 'winget install JRSoftware.InnoSetup'), then run this again."
+
+# Checked for a real file, not merely for something non-empty: a blank path
+# used to sail past this and fail much later, at the '&' that could not
+# invoke it.
+if (-not $iscc -or -not (Test-Path -LiteralPath $iscc -PathType Leaf)) {
+    throw ("The Inno Setup compiler (ISCC.exe) was not found. Install Inno Setup 6.3 or later " +
+           "- 'winget install JRSoftware.InnoSetup' puts it under %LOCALAPPDATA%\Programs - " +
+           "then run this again.")
 }
 
 Write-Host "Inno Setup : $iscc"
@@ -96,6 +124,7 @@ if ($ExcludeModel) {
 }
 
 Write-Host "`nCompiling installer..." -ForegroundColor Cyan
+Write-Host "  $iscc $($arguments -join ' ')" -ForegroundColor DarkGray
 & $iscc @arguments
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE." }
 
