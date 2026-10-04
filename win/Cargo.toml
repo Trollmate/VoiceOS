@@ -33,7 +33,18 @@ serde = "1.0.229"
 serde_json = "1.0.151"
 sha2 = "0.11.0"
 ureq = { version = "3.4.0", default-features = false, features = ["native-tls", "gzip"] }
-voiceos-core = { version = "0.1.0", path = "../core" }
+# `default-features = false` is load-bearing: without it the core's own defaults
+# stay on even when this crate is built with `--no-default-features`, and the
+# personal address snippets end up compiled into a published binary.
+voiceos-core = { version = "0.1.0", path = "../core", default-features = false }
 
 [target."cfg(windows)".dependencies]
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
+
+[profile.release]
+# Symbols carry the absolute paths of the machine that built them, which means
+# the author's home directory and user name travel inside every published
+# binary. Stripping removes them, and takes about 20 MB off the download.
+strip = true
+lto = true
+codegen-units = 1
