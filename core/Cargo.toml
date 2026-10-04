@@ -10,6 +10,16 @@ name = "voiceos_core"
 # rlib for Rust consumers and tests, staticlib for the Swift and Windows hosts.
 crate-type = ["rlib", "staticlib"]
 
+[features]
+# The built-in address snippets.
+#
+# They are real personal email addresses, so they are compiled in only when
+# asked for. A build meant for anyone else — anything published, anything
+# handed over — must be made with `--no-default-features`, which leaves the
+# snippet list empty and lets the user fill it in themselves.
+default = ["personal-snippets"]
+personal-snippets = []
+
 [dependencies]
 regex = "1"
 serde = { version = "1", features = ["derive"] }

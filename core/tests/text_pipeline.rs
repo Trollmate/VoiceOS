@@ -790,6 +790,7 @@ fn a_log_without_a_detection_line_reports_nothing() {
 // ---------------------------------------------------------------------------
 
 #[test]
+#[cfg(feature = "personal-snippets")]
 fn built_in_snippets_are_seeded_once() {
     let mut config = Config::default();
     assert!(config.seed_default_snippets());
@@ -802,6 +803,7 @@ fn built_in_snippets_are_seeded_once() {
 }
 
 #[test]
+#[cfg(feature = "personal-snippets")]
 fn a_deleted_built_in_snippet_stays_deleted() {
     let mut config = Config::default();
     config.seed_default_snippets();
@@ -812,6 +814,7 @@ fn a_deleted_built_in_snippet_stays_deleted() {
 }
 
 #[test]
+#[cfg(feature = "personal-snippets")]
 fn a_snippet_added_in_a_later_version_still_arrives() {
     // An installation that was seeded before a cue existed must still receive
     // it, which is what remembering cues by name rather than by a flag buys.
@@ -820,4 +823,15 @@ fn a_snippet_added_in_a_later_version_still_arrives() {
     assert!(config.seed_default_snippets());
     assert!(!config.snippets.iter().any(|rule| rule.from == "AI email"));
     assert!(config.snippets.iter().any(|rule| rule.from == "VFX email"));
+}
+
+#[test]
+#[cfg(not(feature = "personal-snippets"))]
+fn a_published_build_carries_no_personal_addresses() {
+    // The guard that keeps real email addresses out of a binary other people
+    // download. If this ever fails, the published build is leaking them.
+    let mut config = Config::default();
+    assert!(voiceos_core::config::default_snippets().is_empty());
+    assert!(!config.seed_default_snippets());
+    assert!(config.snippets.is_empty());
 }

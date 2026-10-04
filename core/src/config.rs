@@ -99,6 +99,15 @@ impl Default for Config {
 /// "e-mail" and "email", digits and spoken numbers, German capitalisation — so
 /// each spelling is its own rule rather than a cleverer pattern that would be
 /// harder to read and edit.
+/// Without the `personal-snippets` feature there are none, which is what a
+/// published build ships: the cues are a personal convenience, and the
+/// addresses behind them are not something to compile into a public download.
+#[cfg(not(feature = "personal-snippets"))]
+pub fn default_snippets() -> Vec<Replacement> {
+    Vec::new()
+}
+
+#[cfg(feature = "personal-snippets")]
 pub fn default_snippets() -> Vec<Replacement> {
     const ADDRESSES: &[(&str, &[&str])] = &[
         ("ai.blocksberg@gmail.com",
