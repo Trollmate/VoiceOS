@@ -1,0 +1,34 @@
+[package]
+name = "voiceos-win"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+# Speech synthesis is optional, and on by default.
+#
+# It brings in candle and a tokenizer that compiles a small C library, so the
+# build needs a C compiler. On Windows you already have one — the standard Rust
+# toolchain there is the MSVC one — but it does mean the program can no longer
+# be type-checked for Windows from a Mac. Building without it
+# (`--no-default-features`) gives you dictation and nothing else, and needs
+# nothing but Rust.
+default = ["speech"]
+speech = ["dep:any-tts"]
+
+[dependencies]
+any-tts = { version = "0.1.3", optional = true, default-features = false, features = ["kokoro", "download"] }
+anyhow = "1.0.104"
+arboard = "3.6.1"
+cpal = "0.18.2"
+eframe = "0.36.1"
+egui = "0.36.1"
+hound = "3.5.1"
+rfd = "0.17.2"
+serde = "1.0.229"
+serde_json = "1.0.151"
+sha2 = "0.11.0"
+ureq = { version = "3.4.0", default-features = false, features = ["native-tls", "gzip"] }
+voiceos-core = { version = "0.1.0", path = "../core" }
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }

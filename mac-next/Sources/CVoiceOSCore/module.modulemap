@@ -1,0 +1,4 @@
+module CVoiceOSCore {
+    header "voiceos.h"
+    export *
+}

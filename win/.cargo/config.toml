@@ -1,0 +1,8 @@
+# Cross-compiling a Windows executable from macOS or Linux.
+#
+# Building on Windows itself needs none of this — cargo finds the MSVC linker on
+# its own. This is only for producing the .exe somewhere else, which is how the
+# installer in packaging/win gets built without a Windows machine.
+[target.x86_64-pc-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"
+ar = "x86_64-w64-mingw32-ar"

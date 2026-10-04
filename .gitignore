@@ -12,3 +12,15 @@ models/
 # Tooling state
 .impeccable/
 .DS_Store
+
+# Rust build output, 8 GB of it across the two crates
+target/
+
+# The experimental second Mac app's bundle and build output
+VoiceOS Next.app/
+mac-next/.build/
+
+# Installer staging: everything here is produced by packaging/win/build.sh
+packaging/win/installer/
+packaging/win/stage/
+packaging/win/Output/
