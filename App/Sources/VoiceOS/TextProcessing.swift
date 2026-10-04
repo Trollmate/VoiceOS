@@ -39,8 +39,58 @@ final class Prefs: ObservableObject {
         autoOpenOnQuestion = UserDefaults.standard.object(forKey: "autoOpenOnQuestion") as? Bool ?? true
         disabledCommands = Set(UserDefaults.standard.stringArray(forKey: "disabledCommands") ?? [])
         dictionary = Prefs.load("dictionary")
-        snippets = Prefs.load("snippets")
+        snippets = Prefs.seededSnippets()
     }
+
+    /// The stored snippet list, with any built-in default it has never been
+    /// offered before merged in. Every cue that has been offered once is
+    /// remembered by name, so a default the user deletes stays deleted while a
+    /// default added in a later version still arrives.
+    private static func seededSnippets() -> [Replacement] {
+        var list = Prefs.load("snippets")
+        var offered = Set(UserDefaults.standard.stringArray(forKey: "seededSnippetCues") ?? [])
+        // Builds before this one recorded the first seeding as a single flag,
+        // without saying which cues it covered — whatever is in the list now is.
+        if offered.isEmpty, UserDefaults.standard.bool(forKey: "snippetsSeeded") {
+            offered = Set(list.map { $0.from.lowercased() })
+        }
+
+        let present = Set(list.map { $0.from.lowercased() })
+        let additions = defaultSnippets.filter {
+            !offered.contains($0.from.lowercased()) && !present.contains($0.from.lowercased())
+        }
+
+        offered.formUnion(defaultSnippets.map { $0.from.lowercased() })
+        UserDefaults.standard.set(Array(offered), forKey: "seededSnippetCues")
+
+        guard !additions.isEmpty else { return list }
+        list += additions
+        // didSet does not fire during init, so the merged list is written here —
+        // otherwise the cues would be marked offered and the rules lost.
+        if let data = try? JSONEncoder().encode(list) {
+            UserDefaults.standard.set(data, forKey: "snippets")
+        }
+        return list
+    }
+
+    /// Seeded once, only when the user has never edited the snippet list. Whisper
+    /// spells the same cue several ways, so each spelling gets its own rule.
+    static let defaultSnippets: [Replacement] = {
+        let addresses: [(String, [String])] = [
+            ("ai.blocksberg@gmail.com", ["AI email", "AI e-mail", "AI Mail", "KI E-Mail"]),
+            ("vfxjohannes.business@gmail.com", ["VFX email", "VFX e-mail", "VFX Mail"]),
+            ("privat.blocksberg@gmail.com",
+             ["private email", "privat email", "private e-mail", "privat e-mail", "Privat Mail"]),
+            ("businessblocksberg@gmail.com", ["business email", "business e-mail", "Business Mail"]),
+            ("habibiblocksberg69@yahoo.com",
+             ["69 email", "69 e-mail", "six nine email", "sixty-nine email", "sixty nine email"]),
+            ("habibiblocksberg96@yahoo.com",
+             ["96 email", "96 e-mail", "nine six email", "ninety-six email", "ninety six email"]),
+        ]
+        return addresses.flatMap { address, cues in
+            cues.map { Replacement(from: $0, to: address) }
+        }
+    }()
 
     private func save(_ list: [Replacement], _ key: String) {
         guard let data = try? JSONEncoder().encode(list) else { return }
@@ -75,12 +125,18 @@ enum TextProcessor {
 
         if prefs.removeFillers { text = removeFillers(text) }
         text = applyReplacements(text, prefs.dictionary)   // dictionary: whole-word, case-insensitive
-        text = applySnippets(text, prefs.snippets)          // snippets: cue phrase -> expansion
+        let snippet = applySnippets(text, prefs.snippets)    // snippets: cue phrase -> expansion
+        text = snippet.text
         if prefs.smartFormatting { text = applyFormatting(text, prefs: prefs) }
 
         text = tidy(text)
 
-        if prefs.plainShortFragments { text = plainifyFragment(text, spokenWords: wordCount(raw)) }
+        // A fired snippet is literal text the user wrote out by hand. Stripping
+        // its capital or its full stop would corrupt an address or a signature,
+        // so the short-fragment rule stands down.
+        if prefs.plainShortFragments && !snippet.fired {
+            text = plainifyFragment(text, spokenWords: wordCount(raw))
+        }
 
         if prefs.removePunctuation || forceRemovePunctuation {
             text = text.replacingOccurrences(of: #"[.,!?;:]"#, with: "", options: .regularExpression)
@@ -148,16 +204,25 @@ enum TextProcessor {
 
     // MARK: - Snippets (cue phrase -> full text)
 
-    private static func applySnippets(_ text: String, _ snippets: [Replacement]) -> String {
+    static func applySnippets(_ text: String, _ snippets: [Replacement]) -> (text: String, fired: Bool) {
         var result = text
+        var fired = false
         for snippet in snippets where !snippet.from.isEmpty {
-            let pattern = NSRegularExpression.escapedPattern(for: snippet.from)
+            let cue = NSRegularExpression.escapedPattern(for: snippet.from)
+            // Whisper ends every utterance with a full stop, so a cue spoken on
+            // its own arrives as "AI email." — the stop is punctuation it added,
+            // not something to leave hanging off an address. It is swallowed only
+            // when the cue is the whole utterance; a cue inside a sentence keeps
+            // the sentence's own stop, so "Send it to my address." still ends.
+            let pattern = #"^[ \t]*"# + cue + #"\.?[ \t]*$|"# + cue
             guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
             let range = NSRange(result.startIndex..., in: result)
+            guard re.firstMatch(in: result, range: range) != nil else { continue }
             let template = NSRegularExpression.escapedTemplate(for: snippet.to)
             result = re.stringByReplacingMatches(in: result, range: range, withTemplate: template)
+            fired = true
         }
-        return result
+        return (result, fired)
     }
 
     // MARK: - Smart formatting (spoken commands -> structure), all rule-based

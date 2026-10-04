@@ -15,9 +15,9 @@ struct OverviewView: View {
 
                 HStack(spacing: 16) {
                     StatCard(icon: "waveform", tint: .blue,
-                             value: "\(store.totalDictations)", label: "Dictations")
+                             value: store.totalDictations.formatted(), label: "Dictations")
                     StatCard(icon: "text.word.spacing", tint: .purple,
-                             value: "\(store.totalWords)", label: "Words")
+                             value: store.totalWords.formatted(), label: "Words")
                     StatCard(icon: "clock.badge.checkmark", tint: .green,
                              value: formatDuration(store.timeSavedSeconds), label: "Time Saved")
                 }
@@ -72,6 +72,8 @@ struct StatCard: View {
                 Text(value)
                     .font(.system(size: 27, weight: .bold, design: .rounded))
                     .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 Text(label)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
@@ -104,10 +106,14 @@ struct AppUsageRow: View {
                     }
             }
             .frame(width: 110, height: 6)
-            Text("\(count)")
+            // Grouped, and never wrapped: a four-figure count broke over two
+            // lines inside the old fixed 28-point column.
+            Text(count, format: .number)
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundStyle(.secondary)
-                .frame(width: 28, alignment: .trailing)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 34, alignment: .trailing)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -239,11 +245,7 @@ struct SettingsView: View {
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var microphones: [AudioInputDevice] = []
 
-    private let languages: [(String, String)] = [
-        ("Auto-detect", "auto"), ("English", "en"), ("Deutsch", "de"),
-        ("Español", "es"), ("Français", "fr"), ("Italiano", "it"),
-        ("Português", "pt"), ("Nederlands", "nl"),
-    ]
+    private let languages: [(String, String)] = AppDelegate.languages
 
     var body: some View {
         ScrollView {
@@ -264,7 +266,7 @@ struct SettingsView: View {
                     }
                     Divider().padding(.leading, 16)
                     SettingsRow(label: "Language",
-                                caption: "Auto-detect works well; pick one to force it.") {
+                                caption: "English and German only. Auto-detect works well; pick one to force it.") {
                         Picker("", selection: $language) {
                             ForEach(languages, id: \.1) { Text($0.0).tag($0.1) }
                         }

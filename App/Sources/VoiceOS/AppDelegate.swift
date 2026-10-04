@@ -132,10 +132,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.menu = menu
     }
 
+    /// Only the two languages Habibi dictates in. Whisper can do far more, but
+    /// every extra entry is one more way to leave the app in a language that
+    /// silently mistranscribes everything.
     static let languages: [(String, String)] = [
         ("Auto-detect", "auto"), ("English", "en"), ("Deutsch", "de"),
-        ("Espa\u{00F1}ol", "es"), ("Fran\u{00E7}ais", "fr"), ("Italiano", "it"),
-        ("Portugu\u{00EA}s", "pt"), ("Nederlands", "nl"),
     ]
 
     @objc private func openDashboard() {
@@ -197,8 +198,15 @@ enum Settings {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "hotkey") }
     }
 
+    /// Codes still offered in the UI. A stored value outside this set is a
+    /// leftover from when more languages were listed, and reads back as "auto".
+    static let supportedLanguages: Set<String> = ["auto", "en", "de"]
+
     static var language: String {
-        get { UserDefaults.standard.string(forKey: "language") ?? "auto" }
+        get {
+            let stored = UserDefaults.standard.string(forKey: "language") ?? "auto"
+            return supportedLanguages.contains(stored) ? stored : "auto"
+        }
         set { UserDefaults.standard.set(newValue, forKey: "language") }
     }
 }
