@@ -84,6 +84,32 @@ pub enum KeyEvent {
     Up,
     /// Escape, which abandons a dictation in progress.
     Escape,
+    /// Return, kept from the app in front because it ends a hands-free
+    /// dictation. See `ReturnMode::Finish`.
+    Return,
+    /// Return, let through to the app in front: the words were on screen
+    /// waiting, and this sends them by hand. See `ReturnMode::Review`.
+    ReturnSent,
+}
+
+/// What a plain Return means at this moment. Set by the dictation loop, read
+/// by the hook — which has to decide on the spot, inside the keystroke, whether
+/// the app in front gets the key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ReturnMode {
+    /// Nothing to do with us. The key goes through untouched.
+    Pass = 0,
+    /// A hands-free dictation with something said in it: Return ends it, and
+    /// the app in front never sees the key. The next Return sends as usual.
+    Finish = 1,
+    /// The words are on screen awaiting "send". Return goes through and sends
+    /// them, and the microphone that was waiting can close.
+    Review = 2,
+}
+
+pub fn set_return_mode(mode: ReturnMode) {
+    platform::set_return_mode(mode);
 }
 
 /// Starts watching. Events arrive on `sender` until the program exits.
@@ -100,7 +126,7 @@ pub fn set_key(choice: HotkeyChoice) {
 #[cfg(windows)]
 mod platform {
     use super::{HotkeyChoice, KeyEvent};
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
     use std::sync::mpsc::Sender;
     use std::sync::OnceLock;
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
@@ -117,6 +143,14 @@ mod platform {
     /// number would be the wrong trade, and asking the user to restart the
     /// program for it is worse.
     static WATCHED: AtomicU32 = AtomicU32::new(0);
+    /// A `ReturnMode`, as a byte the hook can read without a lock.
+    static RETURN_MODE: AtomicU8 = AtomicU8::new(0);
+    /// Return is physically down. Windows repeats key-down while a key is held,
+    /// and only the first press may count.
+    static RETURN_DOWN: AtomicBool = AtomicBool::new(false);
+    /// The press now held down was kept from the app in front, so its repeats
+    /// and its release are kept back too.
+    static RETURN_SWALLOWED: AtomicBool = AtomicBool::new(false);
 
     /// Windows virtual key codes. VK_RMENU is right Alt; "menu" is what the
     /// Windows API has always called the Alt key.
@@ -130,8 +164,64 @@ mod platform {
         }
     }
 
+    /// Decides what happens to Return. `Some` is the hook's answer for the key;
+    /// `None` lets it through.
+    unsafe fn handle_return(info: &KBDLLHOOKSTRUCT, is_down: bool, is_up: bool) -> Option<LRESULT> {
+        let swallow = Some(LRESULT(1));
+
+        if is_up {
+            RETURN_DOWN.store(false, Ordering::Relaxed);
+            return if RETURN_SWALLOWED.swap(false, Ordering::Relaxed) { swallow } else { None };
+        }
+        if !is_down {
+            return None;
+        }
+        // A repeat of a press already handled goes the same way as the press.
+        if RETURN_DOWN.swap(true, Ordering::Relaxed) {
+            return if RETURN_SWALLOWED.load(Ordering::Relaxed) { swallow } else { None };
+        }
+        // The Return this program types itself, for the loop, must go through.
+        if info.flags.0 & LLKHF_INJECTED.0 != 0 {
+            return None;
+        }
+        // Shift-Return is a line break and the others are shortcuts. Only a bare
+        // Return means "I am done".
+        let held = |key: VIRTUAL_KEY| unsafe { GetKeyState(key.0 as i32) } < 0;
+        if held(VK_SHIFT) || held(VK_CONTROL) || held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN) {
+            return None;
+        }
+
+        let channel = CHANNEL.get()?;
+        match RETURN_MODE.load(Ordering::Relaxed) {
+            1 => {
+                // Taken back off at once: the loop owns the decision from here,
+                // and a second Return must not land here while it works.
+                RETURN_MODE.store(0, Ordering::Relaxed);
+                RETURN_SWALLOWED.store(true, Ordering::Relaxed);
+                let _ = channel.send(KeyEvent::Return);
+                swallow
+            }
+            2 => {
+                let _ = channel.send(KeyEvent::ReturnSent);
+                None
+            }
+            _ => None,
+        }
+    }
+
     unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         // A negative code means Windows is asking us to pass it along untouched.
+        if code >= 0 {
+            let info = unsafe { &*(l.0 as *const KBDLLHOOKSTRUCT) };
+            let message = w.0 as u32;
+            if info.vkCode == VK_RETURN.0 as u32 {
+                let is_down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+                let is_up = message == WM_KEYUP || message == WM_SYSKEYUP;
+                if let Some(answer) = unsafe { handle_return(info, is_down, is_up) } {
+                    return answer;
+                }
+            }
+        }
         if code >= 0 {
             // Windows guarantees this pointer for the life of the call.
             let info = unsafe { &*(l.0 as *const KBDLLHOOKSTRUCT) };
@@ -157,7 +247,8 @@ mod platform {
                 }
             }
         }
-        // Always pass the key on. Swallowing it would stop Alt working normally.
+        // Always pass the dictation key on. Swallowing it would stop Alt working
+        // normally. Return is the one key ever kept back, and only above.
         unsafe { CallNextHookEx(None, code, w, l) }
     }
 
@@ -186,6 +277,10 @@ mod platform {
     pub fn set_key(choice: HotkeyChoice) {
         WATCHED.store(virtual_key(choice), Ordering::Relaxed);
     }
+
+    pub fn set_return_mode(mode: super::ReturnMode) {
+        RETURN_MODE.store(mode as u8, Ordering::Relaxed);
+    }
 }
 
 #[cfg(not(windows))]
@@ -201,4 +296,6 @@ mod platform {
     }
 
     pub fn set_key(_choice: HotkeyChoice) {}
+
+    pub fn set_return_mode(_mode: super::ReturnMode) {}
 }

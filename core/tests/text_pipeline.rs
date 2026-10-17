@@ -835,3 +835,64 @@ fn a_published_build_carries_no_personal_addresses() {
     assert!(!config.seed_default_snippets());
     assert!(config.snippets.is_empty());
 }
+
+// ---------------------------------------------------------------------------
+// Ending a hands-free dictation by key
+// ---------------------------------------------------------------------------
+
+fn tone(seconds: f64, amplitude: f32) -> Vec<f32> {
+    let n = (16_000.0 * seconds) as usize;
+    (0..n).map(|i| amplitude * ((i as f32) * 0.05).sin()).collect()
+}
+
+#[test]
+fn silence_is_not_speech() {
+    assert!(!audio::has_speech(&vec![0.0; 32_000], 16_000));
+}
+
+#[test]
+fn a_single_click_is_not_speech() {
+    // One loud frame in two seconds of quiet: a key struck, not a sentence.
+    let mut samples = vec![0.0; 32_000];
+    samples.splice(0..1_360, tone(0.085, 0.5));
+    assert!(!audio::has_speech(&samples, 16_000));
+}
+
+#[test]
+fn half_a_second_of_talking_is_speech() {
+    assert!(audio::has_speech(&tone(0.5, 0.2), 16_000));
+}
+
+#[test]
+fn a_hands_free_dictation_can_be_ended_by_key() {
+    let mut session = Session::new();
+    session.start(Mode::Latched);
+    assert!(session.can_finish_by_key());
+}
+
+#[test]
+fn the_loop_is_never_ended_by_key() {
+    // The loop sends by itself; taking Return away from it would break the
+    // one mode that is meant to need no keyboard.
+    let mut session = Session::new();
+    session.start(Mode::Loop);
+    assert!(!session.can_finish_by_key());
+    assert!(!session.is_reviewing());
+}
+
+#[test]
+fn nothing_is_ended_by_key_while_idle() {
+    let session = Session::new();
+    assert!(!session.can_finish_by_key());
+    assert!(!session.is_reviewing());
+}
+
+#[test]
+fn review_is_recognised_for_a_manual_send() {
+    let mut session = Session::new();
+    session.start(Mode::Latched);
+    session.finish(true, true);
+    session.transcript_ready(true);
+    assert!(session.is_reviewing());
+    assert!(!session.can_finish_by_key());
+}

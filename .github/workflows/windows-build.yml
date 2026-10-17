@@ -1,0 +1,84 @@
+# Builds the Windows app on a real Windows machine.
+#
+# Cross-compiling from the Mac works, but only with a patched C++ compiler and
+# never with the compiler Windows users actually have. This runs the shared
+# core's tests, builds the published variant with MSVC, checks the finished
+# program for anything personal, and keeps the zip as a downloadable artifact.
+#
+# It deliberately does not publish. Putting a build in the public releases
+# repository stays a separate, deliberate step:
+#
+#   gh run download <run-id> --repo Trollmate/VoiceOS --name VoiceOS-win-x86_64
+#   gh release create <tag> --repo Trollmate/VoiceOS-releases VoiceOS-win-x86_64.zip
+#
+# That way no token with write access to another repository has to live here.
+
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["win-v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: rustup default stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+            win/target
+          key: windows-${{ hashFiles('core/Cargo.lock', 'win/Cargo.lock') }}
+
+      - name: Core tests, as the author builds it
+        run: cargo test --manifest-path core/Cargo.toml
+
+      - name: Core tests, as it is published
+        run: cargo test --manifest-path core/Cargo.toml --no-default-features
+
+      # --no-default-features is what keeps the personal address snippets out.
+      # `speech` is then switched back on by name.
+      - name: Build the published variant
+        run: cargo build --release --manifest-path win/Cargo.toml --no-default-features --features speech
+
+      - name: Check the program carries nothing personal
+        shell: pwsh
+        run: |
+          $exe = "win/target/release/voiceos-win.exe"
+          $text = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($exe))
+          $found = [regex]::Matches($text, '(?i)blocksberg|vfxjohannes|[a-z0-9._%-]+@(gmail|yahoo)\.com') |
+            ForEach-Object { $_.Value } | Sort-Object -Unique
+          if ($found) {
+            Write-Error "Personal strings found in the binary: $($found -join ', ')"
+            exit 1
+          }
+          Write-Host "Clean: no personal strings in $exe"
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $dir = "VoiceOS-win-x86_64"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item win/target/release/voiceos-win.exe "$dir/VoiceOS.exe"
+          Copy-Item packaging/win/README.txt "$dir/README.txt"
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip" -Force
+          (Get-FileHash "$dir.zip" -Algorithm SHA256).Hash.ToLower() | Out-File -Encoding ascii "$dir.zip.sha256"
+          Get-Content "$dir.zip.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceOS-win-x86_64
+          path: |
+            VoiceOS-win-x86_64.zip
+            VoiceOS-win-x86_64.zip.sha256
+          retention-days: 30

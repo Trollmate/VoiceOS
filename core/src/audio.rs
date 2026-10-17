@@ -32,6 +32,29 @@ pub fn tail_is_silent(samples: &[f32], sample_rate: usize, seconds: f64, thresho
 }
 
 pub const TAIL_THRESHOLD: f32 = 0.012;
+
+/// Length of one frame for the speech test below: about one audio buffer.
+pub const SPEECH_FRAME_SECONDS: f64 = 0.085;
+/// A frame louder than this counts as someone talking.
+pub const SPEECH_FRAME_THRESHOLD: f32 = 0.02;
+/// One loud frame is a cough or a key being struck; a few is somebody talking.
+pub const SPEECH_FRAMES_FOR_KEY: usize = 3;
+
+/// True once a recording holds actual speech, not just a noise or two.
+///
+/// Decides whether a key press may end a hands-free dictation. The microphone
+/// can be open while the person is busy typing somewhere else, and a Return
+/// meant for that must not be taken away for a dictation that never started.
+/// Ported from the frame count in `ConversationController.swift`.
+pub fn has_speech(samples: &[f32], sample_rate: usize) -> bool {
+    let frame = ((sample_rate as f64 * SPEECH_FRAME_SECONDS) as usize).max(1);
+    samples
+        .chunks(frame)
+        .filter(|chunk| chunk.len() == frame && rms(chunk) > SPEECH_FRAME_THRESHOLD)
+        .take(SPEECH_FRAMES_FOR_KEY)
+        .count()
+        >= SPEECH_FRAMES_FOR_KEY
+}
 pub const TAIL_SECONDS: f64 = 0.9;
 
 fn rms(samples: &[f32]) -> f32 {

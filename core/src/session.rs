@@ -170,6 +170,21 @@ impl Session {
         ]
     }
 
+    /// A key press may end this dictation: the microphone is open hands-free,
+    /// in a mode that types the words and leaves the sending to the person.
+    /// The loop sends by itself, so it is left alone. Whether anything has
+    /// actually been said is the host's half of the test — the samples are
+    /// there, not here.
+    pub fn can_finish_by_key(&self) -> bool {
+        self.state == State::Listening && self.mode != Mode::Loop
+    }
+
+    /// The words are on screen and the microphone only waits to hear "send".
+    /// A Return pressed now sends them by hand, and the microphone can close.
+    pub fn is_reviewing(&self) -> bool {
+        self.state == State::Review && self.mode != Mode::Loop
+    }
+
     /// Triple tap, or the keyboard shortcut.
     pub fn toggle_loop(&mut self) -> Vec<Action> {
         if self.is_active() && self.mode == Mode::Loop {

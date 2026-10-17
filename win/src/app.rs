@@ -809,6 +809,19 @@ impl App {
                     "One or two words go in without a capital or a full stop",
                 )
                 .changed();
+            changed |= ui
+                .checkbox(
+                    &mut config.return_ends_dictation,
+                    "Return ends a hands-free dictation",
+                )
+                .changed();
+            ui.label(
+                egui::RichText::new(
+                    "Once you have said something, the first Return stops the microphone and types your words instead of reaching the app. The next Return sends them. A short tap of the dictation key does the same. The loop is left alone.",
+                )
+                .small()
+                .weak(),
+            );
             changed |= ui.checkbox(&mut config.lowercase_output, "Always lowercase").changed();
             changed |= ui.checkbox(&mut config.remove_punctuation, "Remove punctuation").changed();
 

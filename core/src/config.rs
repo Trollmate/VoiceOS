@@ -27,6 +27,10 @@ pub struct Config {
     pub remove_punctuation: bool,
     pub plain_short_fragments: bool,
     pub auto_open_on_question: bool,
+    /// Return, or a short tap of the dictation key, ends a hands-free
+    /// dictation once something has been said, and types the words without
+    /// sending them.
+    pub return_ends_dictation: bool,
     pub keep_call_audio: bool,
     pub selected_mic_uid: String,
     /// Whisper language code, or "auto". Decides whether the English-only
@@ -75,6 +79,7 @@ impl Default for Config {
             remove_punctuation: false,
             plain_short_fragments: true,
             auto_open_on_question: true,
+            return_ends_dictation: true,
             keep_call_audio: false,
             selected_mic_uid: String::new(),
             language: "auto".to_string(),

@@ -31,7 +31,7 @@
 
 use crate::asr::Transcriber;
 use crate::audio::Recorder;
-use crate::hotkey::KeyEvent;
+use crate::hotkey::{KeyEvent, ReturnMode};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use voiceos_core::commands::Command;
@@ -128,6 +128,13 @@ impl Engine {
             reopen_at: f64::MAX,
             pending_review: false,
             pending_text: None,
+            captured: Vec::new(),
+            speech_heard: false,
+            next_speech_check_at: 0.0,
+            finishing_by_key: false,
+            key_down_at: 0.0,
+            parked: None,
+            key_finished_at: f64::MIN,
         };
         std::thread::spawn(move || worker.run(keys));
     }
@@ -156,7 +163,30 @@ struct Worker {
     /// The text waiting to be inserted, held between transcribing it and the
     /// core saying how it should go in.
     pending_text: Option<String>,
+
+    /// What the microphone had recorded when the core closed it. Closing takes
+    /// the samples out of the recorder, and the transcription that follows
+    /// reads them from here.
+    captured: Vec<f32>,
+    /// Something has actually been said since the microphone opened. Until
+    /// then a Return belongs to whatever app is in front.
+    speech_heard: bool,
+    next_speech_check_at: f64,
+    /// The dictation now finishing was ended by a key, not a spoken phrase,
+    /// so there is no phrase to strip — "send me the file" keeps its "send".
+    finishing_by_key: bool,
+    key_down_at: f64,
+    /// A hands-free dictation the dictation key interrupted, kept until the
+    /// release shows whether that was a tap (finish it) or a hold (drop it).
+    parked: Option<Vec<f32>>,
+    key_finished_at: f64,
 }
+
+/// How long after a key ends a dictation that further taps are taken as the
+/// tail of the same gesture rather than as a double or triple tap.
+const KEY_FINISH_GRACE: f64 = 1.5;
+/// How often the open microphone is checked for speech, until there is some.
+const SPEECH_CHECK_INTERVAL: f64 = 0.25;
 
 impl Worker {
     fn now(&self) -> f64 {
@@ -183,18 +213,37 @@ impl Worker {
             let event = keys.recv_timeout(std::time::Duration::from_millis(60));
 
             let tap_event = match event {
-                Ok(KeyEvent::Down { cleanup }) => self.tap.key_down(
-                    self.now(),
-                    if cleanup { DictationMode::Cleanup } else { DictationMode::Normal },
-                ),
+                Ok(KeyEvent::Down { cleanup }) => {
+                    self.key_down_at = self.now();
+                    self.tap.key_down(
+                        self.now(),
+                        if cleanup { DictationMode::Cleanup } else { DictationMode::Normal },
+                    )
+                }
                 Ok(KeyEvent::Up) => self.tap.key_up(self.now()),
-                Ok(KeyEvent::Escape) => self.tap.cancel(),
+                Ok(KeyEvent::Escape) => {
+                    self.parked = None;
+                    self.tap.cancel()
+                }
+                Ok(KeyEvent::Return) => {
+                    self.finish_by_key();
+                    TapEvent::None
+                }
+                Ok(KeyEvent::ReturnSent) => {
+                    // Sent by hand from review: nothing left to listen for.
+                    if self.session.is_reviewing() {
+                        let actions = self.session.stop();
+                        self.perform(actions);
+                    }
+                    TapEvent::None
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => self.tap.tick(self.now()),
                 Err(_) => return,
             };
 
             self.handle_tap(tap_event);
             self.service_conversation();
+            self.update_return_mode();
             let _ = self.updates.send(Update::Tick);
         }
     }
@@ -209,6 +258,14 @@ impl Worker {
                 // Push to talk always wins. A hands-free mode owns the
                 // microphone, so it is closed first — two recorders on one
                 // input leaves both stuck — but the key is never ignored.
+                //
+                // What the hands-free mode had heard is kept rather than
+                // dropped: if the key comes straight back up it was a tap, and
+                // a tap ends that dictation the same way Return does.
+                self.parked = None;
+                if self.can_finish_by_key() {
+                    self.parked = Some(self.stop_microphone());
+                }
                 if self.session.is_active() {
                     let actions = self.session.stop();
                     self.perform(actions);
@@ -223,10 +280,28 @@ impl Worker {
                     return;
                 }
                 let samples = self.stop_microphone();
+
+                if let Some(kept) = self.parked.take() {
+                    if self.now() - self.key_down_at < voiceos_core::tap::TAP_WINDOW {
+                        // A tap. The sliver push-to-talk caught is nothing; the
+                        // dictation it interrupted is what was meant.
+                        self.key_finished_at = self.now();
+                        self.set_status(Status::Transcribing);
+                        let outcome = self.transcribe_and_insert(&kept, DictationMode::Normal, true);
+                        self.set_status(outcome);
+                        return;
+                    }
+                }
+
                 self.set_status(Status::Transcribing);
                 let outcome = self.transcribe_and_insert(&samples, self.tap.mode, false);
                 self.set_status(outcome);
             }
+
+            // A tap that has just ended a dictation is not the first half of a
+            // double tap. Without this, finishing one would start another.
+            TapEvent::DoubleTap | TapEvent::TripleTap
+                if self.now() - self.key_finished_at < KEY_FINISH_GRACE => {}
 
             TapEvent::DoubleTap => {
                 let actions = self.session.toggle_latched();
@@ -239,6 +314,7 @@ impl Worker {
             }
 
             TapEvent::Cancel => {
+                self.parked = None;
                 if self.session.is_active() {
                     let actions = self.session.stop();
                     self.perform(actions);
@@ -356,7 +432,10 @@ impl Worker {
                     self.set_status(Status::Reviewing);
                 }
                 Action::CloseMic => {
-                    let _ = self.stop_microphone();
+                    // Kept, not dropped: when the core closes the microphone to
+                    // finish, the transcription that follows reads from here.
+                    // Throwing these away left it nothing but silence.
+                    self.captured = self.stop_microphone();
                 }
                 Action::TranscribeAll => {
                     self.set_status(Status::Transcribing);
@@ -435,8 +514,10 @@ impl Worker {
     /// strip the phrase that ended it, and hand the result back to the core so
     /// it can say what happens next.
     fn finish_hands_free(&mut self) {
-        let samples = self.stop_microphone();
+        let mut samples = std::mem::take(&mut self.captured);
+        samples.extend(self.stop_microphone());
         let config = self.settings();
+        let by_key = std::mem::replace(&mut self.finishing_by_key, false);
 
         if voiceos_core::audio::is_silent(&samples, voiceos_core::audio::SILENCE_THRESHOLD) {
             let actions = self.session.nothing_was_said();
@@ -451,10 +532,13 @@ impl Worker {
         };
 
         // Whisper hears the command phrase too, so it has to come back off
-        // before anything is inserted.
-        let text = voiceos_core::commands::strip_command_phrases(
-            &voiceos_core::text::process(&raw, &config, 0),
-        );
+        // before anything is inserted. A key-ended dictation had no phrase.
+        let processed = voiceos_core::text::process(&raw, &config, 0);
+        let text = if by_key {
+            processed
+        } else {
+            voiceos_core::commands::strip_command_phrases(&processed)
+        };
 
         if text.trim().is_empty() || voiceos_core::audio::is_phantom(&text) {
             let actions = self.session.nothing_was_said();
@@ -530,7 +614,58 @@ impl Worker {
     // Plumbing
     // -----------------------------------------------------------------------
 
+    // -----------------------------------------------------------------------
+    // Ending by key
+    // -----------------------------------------------------------------------
+
+    /// The core says a key may end this dictation, and something has been said.
+    fn can_finish_by_key(&self) -> bool {
+        self.settings().return_ends_dictation && self.session.can_finish_by_key() && self.speech_heard
+    }
+
+    /// Return, kept from the app in front. Ends the dictation as "stop
+    /// dictation" would, without the phrase and without the wait.
+    fn finish_by_key(&mut self) {
+        if !self.can_finish_by_key() {
+            return;
+        }
+        self.finishing_by_key = true;
+        self.key_finished_at = self.now();
+        let actions = self.session.finish(true, false);
+        self.perform(actions);
+    }
+
+    /// Tells the hook what a Return means right now. Runs every turn of the
+    /// loop, so the hook is never more than one turn behind.
+    fn update_return_mode(&mut self) {
+        let now = self.now();
+        if self.session.can_finish_by_key() && !self.speech_heard && now >= self.next_speech_check_at {
+            self.next_speech_check_at = now + SPEECH_CHECK_INTERVAL;
+            if let Ok(recorder) = self.recorder.lock() {
+                if recorder.is_recording() {
+                    self.speech_heard = voiceos_core::audio::has_speech(
+                        &recorder.snapshot(),
+                        crate::audio::TARGET_RATE as usize,
+                    );
+                }
+            }
+        }
+
+        let mode = if !self.settings().return_ends_dictation {
+            ReturnMode::Pass
+        } else if self.can_finish_by_key() {
+            ReturnMode::Finish
+        } else if self.session.is_reviewing() {
+            ReturnMode::Review
+        } else {
+            ReturnMode::Pass
+        };
+        crate::hotkey::set_return_mode(mode);
+    }
+
     fn open_microphone(&mut self) {
+        self.speech_heard = false;
+        self.next_speech_check_at = 0.0;
         // Anything still being said has to stop first, or the microphone opens
         // into the middle of it and records the program talking to itself.
         if self.speech.is_speaking() {
