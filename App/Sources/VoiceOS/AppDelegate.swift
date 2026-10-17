@@ -6,6 +6,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let controller = DictationController()
     private let hotkey = HotkeyManager()
     private lazy var dashboard = DashboardWindowController()
+    private var keyDownAt: Date?
+    /// A hands-free dictation was interrupted by this press and is being kept
+    /// until the release shows whether it was a tap.
+    private var parkedByKey = false
+    private var pendingTakeover: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
 
@@ -30,27 +35,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // it is closed first — two recorders on one input left both stuck open —
         // but the key is never simply ignored, which used to strand him inside
         // the review state with no way back to ordinary dictation.
+        //
+        // What the hands-free mode had heard so far is kept, not dropped: if
+        // the key comes straight back up it was a tap, and a tap ends that
+        // dictation and types it, the same as Return does.
         hotkey.onKeyDown = { [weak self] mode in
             guard let self else { return }
+            self.keyDownAt = Date()
+            self.pendingTakeover?.cancel()
+            self.pendingTakeover = nil
+
             if ConversationController.shared.isActive {
-                ConversationController.shared.stop(reason: nil)
+                self.parkedByKey = ConversationController.shared.yieldToPushToTalk()
                 // A beat for the audio engine to let go of the input before a
-                // second one claims it.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                    self.controller.startListening(mode: mode)
+                // second one claims it. Held as a work item so a tap shorter
+                // than the beat can call it off — otherwise the recorder starts
+                // after the key is already up, with nothing left to stop it.
+                let takeover = DispatchWorkItem { [weak self] in
+                    self?.pendingTakeover = nil
+                    self?.controller.startListening(mode: mode)
                 }
+                self.pendingTakeover = takeover
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: takeover)
                 return
             }
+            self.parkedByKey = false
             self.controller.startListening(mode: mode)
         }
         hotkey.onKeyUp = { [weak self] in
-            self?.controller.stopAndTranscribe()
+            guard let self else { return }
+            self.pendingTakeover?.cancel()
+            self.pendingTakeover = nil
+
+            let held = self.keyDownAt.map { Date().timeIntervalSince($0) } ?? 1
+            if self.parkedByKey {
+                self.parkedByKey = false
+                if held < self.hotkey.tapWindow && Prefs.shared.returnEndsDictation {
+                    // A tap. The sliver push-to-talk recorded is nothing; the
+                    // dictation it interrupted is what he meant to finish.
+                    self.controller.cancel()
+                    ConversationController.shared.finishParked()
+                    return
+                }
+                ConversationController.shared.discardParked()
+            }
+            self.controller.stopAndTranscribe()
         }
-        hotkey.onCancel = { [weak self] in self?.controller.cancel() }
+        hotkey.onCancel = { [weak self] in
+            self?.pendingTakeover?.cancel()
+            self?.pendingTakeover = nil
+            self?.controller.cancel()
+        }
         // Double-tapping the dictation key is the fastest way into the loop —
-        // no second shortcut to remember.
-        hotkey.onDoubleTap = { ConversationController.shared.toggleLatched() }
-        hotkey.onTripleTap = { ConversationController.shared.toggleLoop() }
+        // no second shortcut to remember. A tap that has just ended a dictation
+        // is not the first half of a double tap, though: without the check,
+        // finishing one dictation by key would immediately start another.
+        hotkey.onDoubleTap = {
+            guard !ConversationController.shared.recentlyFinishedByKey else { return }
+            ConversationController.shared.toggleLatched()
+        }
+        hotkey.onTripleTap = {
+            guard !ConversationController.shared.recentlyFinishedByKey else { return }
+            ConversationController.shared.toggleLoop()
+        }
         hotkey.start()
 
         // The speaking shortcuts are registered system-wide, so they work while

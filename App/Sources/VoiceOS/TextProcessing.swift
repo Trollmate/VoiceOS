@@ -20,6 +20,8 @@ final class Prefs: ObservableObject {
     @Published var keepCallAudio: Bool { didSet { UserDefaults.standard.set(keepCallAudio, forKey: "keepCallAudio") } }
     @Published var plainShortFragments: Bool { didSet { UserDefaults.standard.set(plainShortFragments, forKey: "plainShortFragments") } }
     @Published var autoOpenOnQuestion: Bool { didSet { UserDefaults.standard.set(autoOpenOnQuestion, forKey: "autoOpenOnQuestion") } }
+    @Published var returnEndsDictation: Bool { didSet { UserDefaults.standard.set(returnEndsDictation, forKey: "returnEndsDictation") } }
+    @Published var answerInClaude: Bool { didSet { UserDefaults.standard.set(answerInClaude, forKey: "answerInClaude") } }
     /// Command ids the user has switched off. Absent = on, so a newly added
     /// command is enabled by default.
     @Published var disabledCommands: Set<String> {
@@ -37,6 +39,8 @@ final class Prefs: ObservableObject {
         keepCallAudio = UserDefaults.standard.object(forKey: "keepCallAudio") as? Bool ?? false
         plainShortFragments = UserDefaults.standard.object(forKey: "plainShortFragments") as? Bool ?? true
         autoOpenOnQuestion = UserDefaults.standard.object(forKey: "autoOpenOnQuestion") as? Bool ?? true
+        returnEndsDictation = UserDefaults.standard.object(forKey: "returnEndsDictation") as? Bool ?? true
+        answerInClaude = UserDefaults.standard.object(forKey: "answerInClaude") as? Bool ?? true
         disabledCommands = Set(UserDefaults.standard.stringArray(forKey: "disabledCommands") ?? [])
         dictionary = Prefs.load("dictionary")
         snippets = Prefs.seededSnippets()

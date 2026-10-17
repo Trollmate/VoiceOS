@@ -33,7 +33,10 @@ final class ConversationController: ObservableObject {
     }
 
     @Published private(set) var state: State = .off {
-        didSet { LoopIndicatorController.shared.update(state: state) }
+        didSet {
+            LoopIndicatorController.shared.update(state: state)
+            refreshReturnKey()
+        }
     }
     @Published private(set) var mode: Mode = .loop
     @Published private(set) var heard = ""
@@ -49,6 +52,22 @@ final class ConversationController: ObservableObject {
     private var questionTimer: Timer?
     private var idleCloseTimer: Timer?
     private var heardSpeech = false
+    /// Level frames loud enough to be speech since the microphone opened. One
+    /// frame is a cough or a key being struck; a few in a row is somebody
+    /// talking, and only then may a key press end the dictation.
+    private var speechFrames = 0
+    private static let speechFramesForKey = 3
+    /// A dictation the push-to-talk key interrupted, kept until the key comes
+    /// back up and shows whether that was a tap or the start of a hold.
+    private var parked: Parked?
+    private var keyFinishAt: Date?
+
+    private struct Parked {
+        let samples: [Float]
+        let appending: Bool
+        let openedAt: Date?
+        let mode: Mode
+    }
     /// The next reviewed text is being added to words already on screen.
     private var appendingToReview = false
     /// Turn timestamps at or below this have already been acted on.
@@ -180,7 +199,12 @@ final class ConversationController: ObservableObject {
 
         recorder.onLevel = { [weak self] level in
             LoopIndicatorController.shared.pushLevel(level)
-            if level > 0.02 { self?.heardSpeech = true }
+            if level > 0.02, let self {
+                self.heardSpeech = true
+                self.speechFrames += 1
+                // The moment there is something to finish, Return starts to mean it.
+                if self.speechFrames == Self.speechFramesForKey { self.refreshReturnKey() }
+            }
         }
         recorder.onSamples = { [weak self] chunk in
             guard let self else { return }
@@ -198,9 +222,12 @@ final class ConversationController: ObservableObject {
         }
 
         openedAt = Date()
+        // Reset before the state changes: the change re-decides whether Return
+        // is caught, and must not decide it on the last dictation's count.
+        heardSpeech = false
+        speechFrames = 0
         state = reviewing ? .review : .listening
         if !reviewing { heard = "" }
-        heardSpeech = false
 
         // Nothing said at all after the mic opened itself: close again rather
         // than record an empty room.
@@ -355,8 +382,7 @@ final class ConversationController: ObservableObject {
                     // so the two need a space between them.
                     let addition = self.appendingToReview && !text.hasPrefix(" ") ? " " + text : text
                     self.appendingToReview = false
-                    TextInserter.insert(addition)
-                    self.openMic(reviewing: true)
+                    self.deliver(addition, mode: self.mode) { self.openMic(reviewing: true) }
                     return
                 }
 
@@ -368,31 +394,189 @@ final class ConversationController: ObservableObject {
                 self.queue.async { _ = VoiceClaude.request(["command": "turn"], timeoutSeconds: 2) }
 
                 self.state = .waiting
-                HistoryStore.shared.add(
-                    text: text,
-                    appName: NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown",
-                    duration: Date().timeIntervalSince(self.openedAt ?? Date())
-                )
+                let duration = Date().timeIntervalSince(self.openedAt ?? Date())
 
                 // Insert, then Return — the point of the loop is that nothing
                 // needs a keyboard.
-                TextInserter.insert(text)
+                self.deliver(text, mode: self.mode) {
+                    HistoryStore.shared.add(
+                        text: text,
+                        appName: NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown",
+                        duration: duration
+                    )
 
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-                    switch self.mode {
-                    case .autoQuestion, .latched:
-                        // Text only — no Return. He reads it, fixes anything
-                        // the transcription got wrong, and sends it himself.
-                        self.stop(reason: nil)
-                        LoopIndicatorController.shared.flash(.done, for: 0.9)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                        switch self.mode {
+                        case .autoQuestion, .latched:
+                            // Text only — no Return. He reads it, fixes anything
+                            // the transcription got wrong, and sends it himself.
+                            self.stop(reason: nil)
+                            LoopIndicatorController.shared.flash(.done, for: 0.9)
 
-                    case .loop:
-                        // Hands-free is the whole point here, so this one sends.
-                        Self.pressReturn()
+                        case .loop:
+                            // Hands-free is the whole point here, so this one sends.
+                            Self.pressReturn()
+                        }
                     }
                 }
             }
         }
+    }
+
+    // MARK: - Where the words go
+
+    /// Types the words, then calls `then`. A microphone that opened because
+    /// Claude asked something is answering Claude, so Claude is brought forward
+    /// first if he has wandered off to another window in the meantime. Every
+    /// other mode was started by hand, wherever the cursor already was, and
+    /// types right there.
+    private func deliver(_ text: String, mode: Mode, then: @escaping () -> Void) {
+        guard mode == .autoQuestion, Prefs.shared.answerInClaude else {
+            TextInserter.insert(text)
+            then()
+            return
+        }
+        ClaudeWindow.bringForward {
+            TextInserter.insert(text)
+            then()
+        }
+    }
+
+    // MARK: - Ending by key
+
+    /// True when a key press may end the dictation: the microphone is open, in
+    /// a mode that types the words and leaves the sending to him, and he has
+    /// actually said something. That last part matters — the microphone opens
+    /// by itself, quite possibly while he is typing somewhere else, and a
+    /// Return he meant for that must not be taken away for a dictation that
+    /// never started.
+    var canFinishByKey: Bool {
+        state == .listening && mode != .loop && recorder.isRecording
+            && speechFrames >= Self.speechFramesForKey
+    }
+
+    /// The words are on screen and the microphone is only waiting for "send".
+    var isReviewing: Bool { state == .review && mode != .loop }
+
+    /// A key-ended dictation is on its way to the screen, or only just got
+    /// there. A second tap arriving in that moment is the tail of the same
+    /// gesture, not a request to start a new dictation.
+    var recentlyFinishedByKey: Bool {
+        keyFinishAt.map { Date().timeIntervalSince($0) < 1.5 } ?? false
+    }
+
+    /// Return, pressed while dictating. Ends the dictation the way "stop
+    /// dictation" would, without the phrase and without the wait.
+    func finishByKey() {
+        guard canFinishByKey else { return }
+        watchTimer?.invalidate(); watchTimer = nil
+        idleCloseTimer?.invalidate(); idleCloseTimer = nil
+        _ = recorder.stop()
+
+        sampleLock.lock()
+        let all = captured
+        sampleLock.unlock()
+
+        finishByHand(samples: all, appending: appendingToReview, openedAt: openedAt, mode: mode)
+    }
+
+    /// The push-to-talk key went down. It always gets the microphone, at once —
+    /// a hold must not lose its first word waiting to see whether it was a tap.
+    /// But what was said so far is kept rather than thrown away, because if the
+    /// key comes straight back up it was a tap, and a tap means "I am done".
+    /// Returns true when something was kept.
+    func yieldToPushToTalk() -> Bool {
+        let keep = canFinishByKey
+        let appending = appendingToReview
+        let opened = openedAt
+        let current = mode
+
+        stop(reason: nil)
+
+        guard keep else {
+            parked = nil
+            return false
+        }
+        sampleLock.lock()
+        parked = Parked(samples: captured, appending: appending, openedAt: opened, mode: current)
+        sampleLock.unlock()
+        return true
+    }
+
+    /// The key came straight back up: finish what was interrupted.
+    func finishParked() {
+        guard let kept = parked else { return }
+        parked = nil
+        mode = kept.mode
+        LoopIndicatorController.shared.show()
+        finishByHand(samples: kept.samples, appending: kept.appending,
+                     openedAt: kept.openedAt, mode: kept.mode)
+    }
+
+    /// The key was held: that was push-to-talk, and the interrupted dictation
+    /// is dropped, as it always was.
+    func discardParked() { parked = nil }
+
+    /// Return pressed while the words were already on screen. He has sent them
+    /// himself, so the microphone that was waiting to hear "send" closes.
+    func closeAfterManualSend() {
+        guard isReviewing else { return }
+        lastHandledTurn = Date().timeIntervalSince1970
+        stop(reason: nil)
+    }
+
+    /// Transcribes and types a dictation that a key ended. No command phrase was
+    /// spoken, so none is stripped — "send me the file" keeps its "send".
+    private func finishByHand(samples: [Float], appending: Bool, openedAt: Date?, mode: Mode) {
+        appendingToReview = false
+        keyFinishAt = Date()
+        state = .thinking
+
+        let fail = { [weak self] in
+            self?.stop(reason: nil)
+            LoopIndicatorController.shared.flash(.error("Nothing was said"))
+        }
+
+        // Silence never reaches whisper: fed nothing, it invents a phrase.
+        guard !SpeechGate.isSilent(samples) else {
+            fail()
+            return
+        }
+
+        queue.async { [weak self] in
+            guard let self else { return }
+            let raw = self.transcribe(samples) ?? ""
+            let text = TextProcessor.process(raw)
+
+            DispatchQueue.main.async {
+                guard !text.isEmpty, !SpeechGate.isPhantom(text) else {
+                    fail()
+                    return
+                }
+
+                self.heard = text
+                self.keyFinishAt = Date()
+                let addition = appending && !text.hasPrefix(" ") ? " " + text : text
+
+                self.deliver(addition, mode: mode) {
+                    HistoryStore.shared.add(
+                        text: text,
+                        appName: NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown",
+                        duration: Date().timeIntervalSince(openedAt ?? Date())
+                    )
+                    // The question that opened the microphone has its answer.
+                    self.lastHandledTurn = Date().timeIntervalSince1970
+                    self.stop(reason: nil)
+                    LoopIndicatorController.shared.flash(.done, for: 0.9)
+                }
+            }
+        }
+    }
+
+    /// Return is caught only while catching it could mean something: there is
+    /// a dictation to finish, or words on screen waiting to be sent.
+    func refreshReturnKey() {
+        ReturnKeyTap.shared.setArmed((canFinishByKey || isReviewing) && Prefs.shared.returnEndsDictation)
     }
 
     /// Heard while reading the text back: go on dictating. The cursor is still
@@ -417,6 +601,8 @@ final class ConversationController: ObservableObject {
         idleCloseTimer?.invalidate(); idleCloseTimer = nil
         if recorder.isRecording { _ = recorder.stop() }
 
+        // This Return is the app's own and must reach the chat.
+        ReturnKeyTap.shared.setArmed(false)
         Self.pressReturn()
 
         switch mode {

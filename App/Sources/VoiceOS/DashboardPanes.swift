@@ -281,6 +281,18 @@ struct SettingsView: View {
                             .labelsHidden().toggleStyle(.switch)
                     }
                     Divider().padding(.leading, 16)
+                    SettingsRow(label: "Return ends a hands-free dictation",
+                                caption: "Once you have said something, the first Return stops the microphone and types your words instead of reaching the app. The next Return sends them. A short tap of the push-to-talk key does the same. Conversation mode is left alone.") {
+                        Toggle("", isOn: $prefs.returnEndsDictation)
+                            .labelsHidden().toggleStyle(.switch)
+                    }
+                    Divider().padding(.leading, 16)
+                    SettingsRow(label: "Answer Claude in Claude",
+                                caption: "When the microphone opened because Claude asked something, your answer is typed into the Claude app even if another window is in front. It is left as a draft for you to send.") {
+                        Toggle("", isOn: $prefs.answerInClaude)
+                            .labelsHidden().toggleStyle(.switch)
+                    }
+                    Divider().padding(.leading, 16)
                     SettingsRow(label: "Short dictations stay plain",
                                 caption: "One or two words get no capital and no full stop, so they drop into a sentence as-is. Longer dictations are untouched, and \"?\" or \"!\" always survive.") {
                         Toggle("", isOn: $prefs.plainShortFragments)

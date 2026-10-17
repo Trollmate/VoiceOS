@@ -82,7 +82,7 @@ final class HotkeyManager {
 
     /// Every tap in a sequence has to be quick: a real dictation is a hold, and
     /// holding must never be mistaken for tapping.
-    private let tapWindow: TimeInterval = 0.38
+    let tapWindow: TimeInterval = 0.38
     private var monitors: [Any] = []
     private let escKeyCode: UInt16 = 53
 
