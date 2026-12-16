@@ -89,7 +89,9 @@ jobs:
       - name: Check the programs carry nothing personal
         run: |
           for exe in desktop/target/release/voiceos speak/target/release/voiceos-speak; do
-            if grep -aiEo 'blocksberg|vfxjohannes|[a-z0-9._%-]+@(gmail|yahoo)\.com' "$exe" | sort -u | grep .; then
+            # jimmac@gmail.com is the credit inside egui's bundled emoji font
+            # (Jakub Steiner, its designer): third-party, not the author's.
+            if grep -aiEo 'blocksberg|vfxjohannes|[a-z0-9._%-]+@(gmail|yahoo)\.com' "$exe" | sort -u | grep -vix 'jimmac@gmail.com' | grep .; then
               echo "Personal strings found in $exe"; exit 1
             fi
           done
