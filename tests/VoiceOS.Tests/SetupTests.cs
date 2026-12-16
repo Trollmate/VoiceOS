@@ -1,3 +1,5 @@
+using System.IO;
+using System.Net.Http;
 using VoiceOS.Setup;
 using Xunit;
 
@@ -85,4 +87,44 @@ public class UpdaterTests
     [Fact]
     public void VersionCompareIsNumeric() =>
         Assert.NotNull(Updater.Parse(Release.Replace("v1.2.0", "v1.10.0"), new Version(1, 9, 0)));
+}
+
+/// <summary>Real downloads from the official sources. Opt in: set VOICEOS_NET_TESTS=1.</summary>
+public class DownloadNetworkTests
+{
+    private static bool Enabled => Environment.GetEnvironmentVariable("VOICEOS_NET_TESTS") == "1";
+
+    [Fact]
+    public async Task DownloadsAndVerifiesSmallestModel()
+    {
+        if (!Enabled) return;
+        var model = ModelCatalog.Find("ggml-base.bin")!;
+        var path = Path.Combine(Path.GetTempPath(), "voiceos-test-" + Guid.NewGuid().ToString("N"), model.File);
+        try
+        {
+            await Downloads.DownloadVerifiedAsync(model.Url, path, model.Bytes, model.Sha256, null, default);
+            Assert.Equal(model.Bytes, new FileInfo(path).Length);
+
+            // A wrong hash leaves nothing behind.
+            var bad = path + ".bad";
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                Downloads.DownloadVerifiedAsync(model.Url, bad, model.Bytes, new string('0', 64), null, default));
+            Assert.False(File.Exists(bad));
+            Assert.False(File.Exists(bad + ".part"));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, true);
+        }
+    }
+
+    [Fact]
+    public async Task GpuPackAssetMatchesPin()
+    {
+        if (!Enabled) return;
+        using var head = new HttpRequestMessage(HttpMethod.Head, Downloads.GpuPackUrl);
+        using var response = await Downloads.Http.SendAsync(head);
+        response.EnsureSuccessStatusCode();
+        Assert.Equal(Downloads.GpuPackBytes, response.Content.Headers.ContentLength);
+    }
 }

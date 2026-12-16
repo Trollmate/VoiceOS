@@ -46,7 +46,7 @@ public static class Downloads
 
     public static HardwareInfo DetectHardware()
     {
-        var ramGb = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1e9;
+        var ramGb = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (double)(1L << 30);
         var cpu = Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
                       "ProcessorNameString", null) as string ?? "Unknown CPU";
         var gpu = GpuMemory.Describe();
