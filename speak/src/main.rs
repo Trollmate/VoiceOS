@@ -5,7 +5,7 @@
 //! itself, and this program is only the hook and a way to try things by hand.
 //!
 //! ```text
-//! voiceos-speak serve [--model-dir DIR] [--voice V] [--speed S] [--muted]
+//! voiceos-speak serve [--model-dir DIR] [--voice V] [--speed S] [--muted] [--exit-with-stdin]
 //! voiceos-speak hook                    Claude Code's Stop hook (JSON on stdin)
 //! voiceos-speak say TEXT...             say something now
 //! voiceos-speak stop                    stop speaking
@@ -72,6 +72,15 @@ fn serve(args: &[String], port: u16) -> i32 {
         return 3;
     }
     println!("listening on 127.0.0.1:{port}");
+    // Started by the Windows app with its stdin piped: when the app goes away,
+    // however it goes, the pipe closes and the voice goes with it.
+    if args.iter().any(|a| a == "--exit-with-stdin") {
+        std::thread::spawn(|| {
+            let mut sink = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut sink);
+            std::process::exit(0);
+        });
+    }
     // The server runs on its own thread; this one only has to stay alive. The
     // Windows app ends this process when it quits.
     loop {
