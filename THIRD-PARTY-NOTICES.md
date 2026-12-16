@@ -10,6 +10,13 @@ VoiceOS ships or downloads the following components. Each keeps its own licence.
 | [SDL2](https://www.libsdl.org/) | DLL in the whisper.cpp release | zlib |
 | [Whisper models](https://github.com/openai/whisper) (ggml conversions from [huggingface.co/ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp)) | downloaded by the app on request | MIT |
 | NVIDIA CUDA runtime (cuBLAS, cudart, NVRTC) | inside the whisper.cpp CUDA build, downloaded on request, never shipped by VoiceOS | NVIDIA CUDA EULA |
+| [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad (voice model and voices) | downloaded by the app on request, from Hugging Face | Apache-2.0 |
+| [any-tts](https://github.com/TM9657/any-tts) (runs Kokoro, with its own phonemizer) | compiled into voiceos-speak.exe | MIT OR Apache-2.0 |
+| [candle](https://github.com/huggingface/candle) by Hugging Face | compiled into voiceos-speak.exe | MIT OR Apache-2.0 |
+
+voiceos-speak.exe also compiles in further open-source Rust crates (among them
+cpal for audio output and lindera for text analysis); each crate states its
+licence in its own `Cargo.toml`.
 
 ## whisper.cpp
 
@@ -76,3 +83,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Kokoro-82M, any-tts, candle
+
+Kokoro-82M is licensed under the Apache License, Version 2.0. any-tts and candle
+are dual-licensed under the MIT License or the Apache License, Version 2.0, at
+your option. The full text of the Apache License is at
+<https://www.apache.org/licenses/LICENSE-2.0>; each project's own licence files
+and copyright notices are in its repository, linked in the table above.
