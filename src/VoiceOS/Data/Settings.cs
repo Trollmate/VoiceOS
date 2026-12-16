@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using VoiceOS.Input;
+using VoiceOS.Voice;
 
 namespace VoiceOS.Data;
 
@@ -19,6 +20,21 @@ public sealed class Settings
     /// Windows considers the default", which is what most people want.
     /// </summary>
     public string InputDeviceId { get; set; } = "";
+
+    /// <summary>
+    /// The voice is running and can speak. Off until the voice has been
+    /// downloaded; the download switches it on.
+    /// </summary>
+    public bool VoiceEnabled { get; set; }
+
+    /// <summary>Kokoro voice id, one of <see cref="VoiceProtocol.Voices"/>.</summary>
+    public string VoiceName { get; set; } = VoiceProtocol.DefaultVoice;
+
+    /// <summary>Speaking pace, 0.7 to 1.8.</summary>
+    public double VoiceSpeed { get; set; } = VoiceProtocol.DefaultSpeed;
+
+    /// <summary>Read the AI's replies aloud (Claude Code, through its hook). The app's own buttons speak regardless.</summary>
+    public bool SpeakReplies { get; set; } = true;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -59,6 +75,8 @@ public sealed class Settings
                     if (string.IsNullOrWhiteSpace(loaded.Language)) loaded.Language = "auto";
                     if (string.IsNullOrWhiteSpace(loaded.Model)) loaded.Model = "ggml-large-v3-turbo.bin";
                     loaded.InputDeviceId ??= "";
+                    loaded.VoiceName = VoiceProtocol.KnownVoice(loaded.VoiceName);
+                    loaded.VoiceSpeed = VoiceProtocol.ClampSpeed(loaded.VoiceSpeed);
                     return loaded;
                 }
             }
