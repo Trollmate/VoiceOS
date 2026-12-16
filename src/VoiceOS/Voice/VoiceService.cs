@@ -222,6 +222,9 @@ public sealed class VoiceService : IDisposable
             else if (!restart) HasFailed = true;
         }
 
+        // Lets the last lines it printed reach the log before letting go of it.
+        try { process.WaitForExit(); }
+        catch { /* already released */ }
         process.Dispose();
 
         if (code == 3)
