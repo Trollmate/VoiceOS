@@ -290,11 +290,12 @@ public sealed class VoiceService : IDisposable
 
         _ = Task.Run(async () =>
         {
-            // A voice started a moment ago may not be listening yet.
+            // A voice switched on a moment ago may not be listening yet, so
+            // keep trying for a few seconds while it is meant to be running.
             for (var attempt = 0; attempt < 10; attempt++)
             {
                 if (await SendAsync(line).ConfigureAwait(false) != null) return;
-                if (!IsRunning) break;
+                if (!IsRunning && !Settings.Current.VoiceEnabled) break;
                 await Task.Delay(300).ConfigureAwait(false);
             }
             Log.Write("Voice did not answer; nothing was spoken.");
