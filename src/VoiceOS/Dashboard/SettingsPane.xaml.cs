@@ -7,6 +7,7 @@ using VoiceOS.Data;
 using VoiceOS.Input;
 using VoiceOS.Setup;
 using VoiceOS.Tray;
+using VoiceOS.Voice;
 using VoiceOS.Whisper;
 
 namespace VoiceOS.Dashboard;
@@ -20,7 +21,12 @@ public partial class SettingsPane : UserControl
     /// <summary>One download at a time, shared by every copy of this pane.</summary>
     private static Task? _download;
 
-    private bool _loading;
+    /// <summary>
+    /// True while the pane fills its own controls, so their change handlers do
+    /// not save what was only being displayed. Starts true: a slider fires its
+    /// first ValueChanged while the XAML is still loading.
+    /// </summary>
+    private bool _loading = true;
 
     public SettingsPane()
     {
@@ -59,6 +65,8 @@ public partial class SettingsPane : UserControl
         UpdateRuntimeStatus();
 
         _loading = false;
+
+        _ = RefreshVoiceAsync();
     }
 
     /// <summary>
@@ -128,6 +136,7 @@ public partial class SettingsPane : UserControl
             : $"Runs whisper on your GPU, many times faster. One-time download ({Downloads.GpuPackBytes / 1e6:0} MB) of the official whisper.cpp CUDA build.";
         GpuDownload.Visibility = Downloads.GpuPackInstalled ? Visibility.Collapsed : Visibility.Visible;
         GpuDownload.IsEnabled = !busy;
+        VoiceDownload.IsEnabled = !busy;
 
         RuntimeStatus.Text = WhisperServer.Locate("whisper-server.exe") != null
             ? $"whisper-server.exe found in {runtimeDir}"
@@ -137,27 +146,33 @@ public partial class SettingsPane : UserControl
     private void OnDownloadModel(object sender, RoutedEventArgs e)
     {
         if (ModelCatalog.Find(Settings.Current.Model) is { } model)
-            RunDownload($"{model.Name}", (progress, ct) => Downloads.DownloadModelAsync(model, progress, ct));
+            RunDownload($"{model.Name}", (progress, ct) => Downloads.DownloadModelAsync(model, progress, ct),
+                DownloadProgress, WhisperServer.Shared.Reload);
     }
 
+    // Whatever is running was started without the new file, hence the reload.
     private void OnDownloadGpuPack(object sender, RoutedEventArgs e) =>
-        RunDownload("GPU acceleration", Downloads.DownloadGpuPackAsync);
+        RunDownload("GPU acceleration", Downloads.DownloadGpuPackAsync, DownloadProgress, WhisperServer.Shared.Reload);
 
-    private async void RunDownload(string what, Func<IProgress<double>, CancellationToken, Task> work)
+    /// <summary>
+    /// Runs one download at a time, with its progress on <paramref name="bar"/>,
+    /// and calls <paramref name="onDone"/> once it has arrived and been verified.
+    /// </summary>
+    private async void RunDownload(string what, Func<IProgress<double>, CancellationToken, Task> work,
+                                   System.Windows.Controls.ProgressBar bar, Action onDone)
     {
         if (_download is { IsCompleted: false }) return;
 
-        DownloadProgress.Value = 0;
-        DownloadProgress.Visibility = Visibility.Visible;
-        var progress = new Progress<double>(p => DownloadProgress.Value = p);
+        bar.Value = 0;
+        bar.Visibility = Visibility.Visible;
+        var progress = new Progress<double>(p => bar.Value = p);
         _download = work(progress, CancellationToken.None);
         UpdateRuntimeStatus();
 
         try
         {
             await _download;
-            // Whatever is running was started without this file.
-            WhisperServer.Shared.Reload();
+            onDone();
         }
         catch (Exception ex)
         {
@@ -167,9 +182,216 @@ public partial class SettingsPane : UserControl
         }
         finally
         {
-            DownloadProgress.Visibility = Visibility.Collapsed;
+            bar.Visibility = Visibility.Collapsed;
             Refresh();
         }
+    }
+
+    // --- Voice ------------------------------------------------------------
+
+    private const string TestSentence = "This is the VoiceOS voice, running entirely on your own computer.";
+
+    private const string TryHint = "Copy any AI's answer and play it here. Your push-to-talk key stops it.";
+
+    /// <summary>
+    /// Fills the voice section. Settings show at once; whether the voice is
+    /// downloaded and Claude Code connected means running the voice program,
+    /// so those follow a moment later, off the interface thread.
+    /// </summary>
+    private async Task RefreshVoiceAsync()
+    {
+        try
+        {
+            ShowVoice(VoiceService.Shared.Installed);
+
+            var installed = await VoiceService.Shared.IsInstalledAsync();
+            ShowVoice(installed);
+            if (!installed) return;
+
+            ShowClaude(await VoiceService.IsClaudeConnectedAsync());
+            await ShowVoiceStatusAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Voice settings could not be shown: {ex.Message}");
+        }
+    }
+
+    /// <summary>Download button until the voice is installed, its settings after. Null means not checked yet.</summary>
+    private void ShowVoice(bool? installed)
+    {
+        var wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            var program = VoiceService.ProgramPath != null;
+
+            VoiceDownloadRow.Visibility = installed == true ? Visibility.Collapsed : Visibility.Visible;
+            VoiceDownload.Visibility = program && installed == false ? Visibility.Visible : Visibility.Collapsed;
+            VoiceDownload.IsEnabled = _download is not { IsCompleted: false };
+            VoiceDownloadCaption.Text = !program
+                ? "The voice program is missing. Reinstall VoiceOS."
+                : installed == null
+                    ? "Checking…"
+                    : "Your AI's answers, spoken by Kokoro on this PC. Nothing is sent anywhere.";
+
+            VoiceControls.Visibility = installed == true ? Visibility.Visible : Visibility.Collapsed;
+            if (installed != true) return;
+
+            var settings = Settings.Current;
+            VoiceOnCheck.IsChecked = settings.VoiceEnabled;
+
+            VoiceBox.ItemsSource = VoiceProtocol.Voices.Select(v => v.Label).ToList();
+            VoiceBox.SelectedIndex = Math.Max(0, Array.FindIndex(VoiceProtocol.Voices, v => v.Id == settings.VoiceName));
+
+            VoiceSpeedSlider.Value = settings.VoiceSpeed;
+            VoiceSpeedText.Text = SpeedLabel(settings.VoiceSpeed);
+
+            SpeakRepliesCheck.IsChecked = settings.SpeakReplies;
+
+            // Speaking needs the voice running, which "Voice on" decides.
+            SpeakRepliesCheck.IsEnabled = settings.VoiceEnabled;
+            TestVoiceButton.IsEnabled = settings.VoiceEnabled;
+            SpeakClipboardButton.IsEnabled = settings.VoiceEnabled;
+            if (!settings.VoiceEnabled) VoiceStatusText.Text = "Off. Nothing is spoken.";
+        }
+        finally
+        {
+            _loading = wasLoading;
+        }
+    }
+
+    private void ShowClaude(bool connected)
+    {
+        ClaudeButton.Tag = connected;
+        ClaudeButton.Content = connected ? "Disconnect" : "Connect Claude Code";
+        ClaudeCaption.Text = connected
+            ? "Claude Code is connected."
+            : "Takes effect in Claude Code sessions started after connecting.";
+    }
+
+    private async Task ShowVoiceStatusAsync()
+    {
+        if (!Settings.Current.VoiceEnabled)
+        {
+            VoiceStatusText.Text = "Off. Nothing is spoken.";
+            return;
+        }
+
+        var status = await VoiceService.Shared.StatusAsync();
+        if (status == null)
+        {
+            VoiceStatusText.Text = VoiceService.Shared.HasFailed
+                ? "Stopped unexpectedly. See the log file under System."
+                : "Starting…";
+            return;
+        }
+
+        VoiceStatusText.Text = status.State switch
+        {
+            "loading" => "Loading the voice…",
+            "generating" or "speaking" => "Speaking.",
+            "unavailable" or "failed" => $"Not working: {status.Detail ?? status.State}",
+            _ => "On and ready."
+        };
+    }
+
+    private static string SpeedLabel(double speed) => $"How fast it talks: {VoiceProtocol.ClampSpeed(speed):0.0}×";
+
+    private void OnDownloadVoice(object sender, RoutedEventArgs e) =>
+        RunDownload("The voice", VoiceService.Shared.DownloadAsync, VoiceProgress, () =>
+        {
+            // Downloaded to be heard, so it is switched on straight away.
+            Settings.Current.VoiceEnabled = true;
+            Settings.Current.Save();
+            VoiceService.Shared.Restart();
+        });
+
+    private async void OnVoiceToggled(object sender, RoutedEventArgs e)
+    {
+        Settings.Current.VoiceEnabled = VoiceOnCheck.IsChecked == true;
+        Settings.Current.Save();
+
+        // Switching it on again is also the way out of a voice that kept
+        // crashing, so it starts with a fresh restart allowance.
+        if (Settings.Current.VoiceEnabled) VoiceService.Shared.Restart();
+        else VoiceService.Shared.Apply();
+
+        ShowVoice(true);
+        if (!Settings.Current.VoiceEnabled) return;
+
+        VoiceStatusText.Text = "Starting…";
+        await Task.Delay(1500);
+        await ShowVoiceStatusAsync();
+    }
+
+    private void OnVoiceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || VoiceBox.SelectedIndex < 0) return;
+        Settings.Current.VoiceName = VoiceProtocol.Voices[VoiceBox.SelectedIndex].Id;
+        Settings.Current.Save();
+        VoiceService.Shared.SendSettings();
+    }
+
+    private void OnVoiceSpeedChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading) return;
+        Settings.Current.VoiceSpeed = VoiceProtocol.ClampSpeed(e.NewValue);
+        Settings.Current.Save();
+        VoiceSpeedText.Text = SpeedLabel(Settings.Current.VoiceSpeed);
+        VoiceService.Shared.SendSettings();
+    }
+
+    private void OnSpeakRepliesToggled(object sender, RoutedEventArgs e)
+    {
+        Settings.Current.SpeakReplies = SpeakRepliesCheck.IsChecked == true;
+        Settings.Current.Save();
+        VoiceService.Shared.SendSettings();
+    }
+
+    private async void OnClaudeClicked(object sender, RoutedEventArgs e)
+    {
+        var connected = ClaudeButton.Tag is true;
+        ClaudeButton.IsEnabled = false;
+        try
+        {
+            if (connected) await VoiceService.DisconnectClaudeAsync();
+            else await VoiceService.ConnectClaudeAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Claude Code connection change failed: {ex}");
+            MessageBox.Show(ex.Message, "VoiceOS", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        // What the settings file now says, not what was clicked.
+        ShowClaude(await VoiceService.IsClaudeConnectedAsync());
+        ClaudeButton.IsEnabled = true;
+    }
+
+    private void OnTestVoice(object sender, RoutedEventArgs e) => VoiceService.Shared.Speak(TestSentence);
+
+    private void OnSpeakClipboard(object sender, RoutedEventArgs e)
+    {
+        var text = "";
+        try
+        {
+            if (Clipboard.ContainsText()) text = Clipboard.GetText();
+        }
+        catch (Exception ex)
+        {
+            // Another app can hold the clipboard open for a moment.
+            Log.Write($"Clipboard could not be read: {ex.Message}");
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            TryCaption.Text = "The clipboard has no text. Copy an answer first.";
+            return;
+        }
+
+        TryCaption.Text = TryHint;
+        VoiceService.Shared.Speak(text);
     }
 
     private async void OnCheckUpdates(object sender, RoutedEventArgs e)

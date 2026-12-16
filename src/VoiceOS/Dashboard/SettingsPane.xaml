@@ -115,6 +115,112 @@
                 </StackPanel>
             </Border>
 
+            <!-- Voice -->
+            <TextBlock Text="VOICE" Style="{StaticResource SectionLabel}" Margin="4,0,0,8" />
+            <Border Style="{StaticResource Card}" Margin="0,0,0,24">
+                <StackPanel>
+                    <!-- Until the voice is downloaded, this is the whole section. -->
+                    <Grid x:Name="VoiceDownloadRow" Margin="16,12">
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,200,0">
+                            <TextBlock Text="Read replies aloud" FontSize="13" FontWeight="Medium" />
+                            <TextBlock x:Name="VoiceDownloadCaption" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button x:Name="VoiceDownload" Content="Download voice (330 MB)" HorizontalAlignment="Right"
+                                VerticalAlignment="Center" Click="OnDownloadVoice" />
+                    </Grid>
+
+                    <ProgressBar x:Name="VoiceProgress" Height="4" Margin="16,0,16,10"
+                                 Minimum="0" Maximum="1" Visibility="Collapsed" />
+
+                    <StackPanel x:Name="VoiceControls" Visibility="Collapsed">
+                        <Grid Margin="16,12">
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,40,0">
+                                <TextBlock Text="Voice on" FontSize="13" FontWeight="Medium" />
+                                <TextBlock x:Name="VoiceStatusText" FontSize="11" TextWrapping="Wrap"
+                                           Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <CheckBox x:Name="VoiceOnCheck" HorizontalAlignment="Right"
+                                      VerticalAlignment="Center" Click="OnVoiceToggled"
+                                      Foreground="{StaticResource TextPrimary}" />
+                        </Grid>
+
+                        <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
+                        <Grid Margin="16,12">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Voice" FontSize="13" FontWeight="Medium" />
+                                <TextBlock Text="Who reads to you." FontSize="11"
+                                           Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <ComboBox x:Name="VoiceBox" Width="230" HorizontalAlignment="Right"
+                                      VerticalAlignment="Center" SelectionChanged="OnVoiceChanged" />
+                        </Grid>
+
+                        <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
+                        <Grid Margin="16,12">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Speed" FontSize="13" FontWeight="Medium" />
+                                <TextBlock x:Name="VoiceSpeedText" FontSize="11"
+                                           Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Slider x:Name="VoiceSpeedSlider" Width="230" HorizontalAlignment="Right"
+                                    VerticalAlignment="Center" Minimum="0.7" Maximum="1.8"
+                                    TickFrequency="0.1" IsSnapToTickEnabled="True"
+                                    ValueChanged="OnVoiceSpeedChanged" />
+                        </Grid>
+
+                        <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
+                        <Grid Margin="16,12">
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,40,0">
+                                <TextBlock Text="Read my AI's replies aloud" FontSize="13" FontWeight="Medium" />
+                                <TextBlock Text="Every finished reply from a connected AI is spoken."
+                                           FontSize="11" TextWrapping="Wrap"
+                                           Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <CheckBox x:Name="SpeakRepliesCheck" HorizontalAlignment="Right"
+                                      VerticalAlignment="Center" Click="OnSpeakRepliesToggled"
+                                      Foreground="{StaticResource TextPrimary}" />
+                        </Grid>
+
+                        <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
+                        <Grid Margin="16,12">
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,170,0">
+                                <TextBlock Text="Claude Code" FontSize="13" FontWeight="Medium" />
+                                <TextBlock x:Name="ClaudeCaption" FontSize="11" TextWrapping="Wrap"
+                                           Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Button x:Name="ClaudeButton" Content="Connect Claude Code" HorizontalAlignment="Right"
+                                    VerticalAlignment="Center" Click="OnClaudeClicked" />
+                        </Grid>
+
+                        <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
+                        <Grid Margin="16,12">
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,290,0">
+                                <TextBlock Text="Try it" FontSize="13" FontWeight="Medium" />
+                                <TextBlock x:Name="TryCaption" FontSize="11" TextWrapping="Wrap"
+                                           Text="Copy any AI's answer and play it here. Your push-to-talk key stops it."
+                                           Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                        VerticalAlignment="Center">
+                                <Button x:Name="TestVoiceButton" Content="Test voice" Click="OnTestVoice" />
+                                <Button x:Name="SpeakClipboardButton" Content="Speak the clipboard"
+                                        Margin="8,0,0,0" Click="OnSpeakClipboard" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+
+                    <TextBlock Text="Kokoro speaks English. A German reply is announced rather than read."
+                               FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource TextTertiary}"
+                               Margin="16,0,16,12" />
+                </StackPanel>
+            </Border>
+
             <!-- Updates -->
             <TextBlock Text="UPDATES" Style="{StaticResource SectionLabel}" Margin="4,0,0,8" />
             <Border Style="{StaticResource Card}" Margin="0,0,0,24">
