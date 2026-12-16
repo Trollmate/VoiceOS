@@ -1,14 +1,4 @@
-//! Linux only: starting at login, and the one-time keyboard permission.
-//!
-//! The dictation key is read from /dev/input and the paste is typed through
-//! /dev/uinput. Neither is open to a normal user. `grant-access.sh`, shipped
-//! beside this program, installs a udev rule that opens both to whoever is
-//! logged in at the machine, and adds the user to the `input` group for
-//! systems without logind. It runs as root, so it is started through pkexec,
-//! which shows the desktop's own password prompt.
-//!
-//! A .deb install does the same in its post-install step, so this is only
-//! needed for the portable archive.
+//! Linux only: starting at login, and the shortcut under GNOME on Wayland.
 
 use std::path::PathBuf;
 
@@ -42,21 +32,35 @@ pub fn set_start_at_login(on: bool) -> Result<(), String> {
     std::fs::write(&file, entry).map_err(|e| e.to_string())
 }
 
-/// Starts the permission script with the desktop's password prompt. Returns
-/// at once; the key starts working within a couple of seconds of the script
-/// finishing, because the keyboards are re-scanned continually.
-pub fn grant_access() -> Result<(), String> {
-    let dir = std::env::current_exe().map_err(|e| e.to_string())?.parent().map(PathBuf::from).ok_or("no folder")?;
-    let script = dir.join("grant-access.sh");
-    if !script.is_file() {
-        return Err("grant-access.sh is missing beside VoiceOS. Reinstall VoiceOS.".into());
+/// Under GNOME on Wayland, no program may register a shortcut itself; the
+/// desktop's own custom shortcuts can run a command, though. This adds one
+/// that runs `voiceos --toggle`, through gsettings, exactly as the Keyboard
+/// settings page would. No password, no permission.
+pub fn setup_gnome_shortcut(shortcut: crate::hotkey::Shortcut) -> Result<(), String> {
+    const SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
+    const PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/voiceos/";
+    let gsettings = |args: &[&str]| -> Result<String, String> {
+        let output = std::process::Command::new("gsettings")
+            .args(args)
+            .output()
+            .map_err(|_| "This is not GNOME. Add the shortcut in your system's keyboard settings: it should run  voiceos --toggle".to_string())?;
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+        }
+    };
+
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let list = gsettings(&["get", SCHEMA, "custom-keybindings"])?;
+    if !list.contains(PATH) {
+        let inner = list.trim_start_matches("@as").trim().trim_start_matches('[').trim_end_matches(']').trim();
+        let updated = if inner.is_empty() { format!("['{PATH}']") } else { format!("[{inner}, '{PATH}']") };
+        gsettings(&["set", SCHEMA, "custom-keybindings", &updated])?;
     }
-    let user = std::env::var("USER").unwrap_or_default();
-    std::process::Command::new("pkexec")
-        .arg("sh")
-        .arg(&script)
-        .arg(user)
-        .spawn()
-        .map(|_| ())
-        .map_err(|_| format!("Could not ask for the password. Run this in a terminal instead:\nsudo sh \"{}\" $USER", script.display()))
+    let entry = format!("{SCHEMA}.custom-keybinding:{PATH}");
+    gsettings(&["set", &entry, "name", "VoiceOS dictation"])?;
+    gsettings(&["set", &entry, "command", &format!("\"{}\" --toggle", program.display())])?;
+    gsettings(&["set", &entry, "binding", &shortcut.gtk_accelerator()])?;
+    Ok(())
 }

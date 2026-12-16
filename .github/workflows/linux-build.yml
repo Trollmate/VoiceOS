@@ -104,7 +104,6 @@ jobs:
           cp desktop/target/release/voiceos speak/target/release/voiceos-speak "$stage/"
           cp whisper-build/bin/whisper-cli "$stage/whisper/"
           find whisper-build -name '*.so*' -exec cp -P {} "$stage/whisper/" \;
-          cp packaging/linux/grant-access.sh packaging/linux/remove-access.sh "$stage/"
           ls -la "$stage" "$stage/whisper"
           # Proof the libraries resolve from the folder itself, as shipped.
           ldd "$stage/whisper/whisper-cli" | grep -v "not found" || true
@@ -129,14 +128,14 @@ jobs:
           cp packaging/linux/voiceos.desktop "$root/usr/share/applications/"
           cp packaging/linux/voiceos.png "$root/usr/share/icons/hicolor/256x256/apps/"
           ln -s /opt/voiceos/voiceos "$root/usr/bin/voiceos"
-          install -m 755 packaging/linux/postinst packaging/linux/postrm "$root/DEBIAN/"
+          install -m 755 packaging/linux/postinst "$root/DEBIAN/"
           cat > "$root/DEBIAN/control" <<EOF
           Package: voiceos
           Version: ${VERSION}
           Architecture: amd64
           Maintainer: VoiceOS <noreply@users.noreply.github.com>
-          Depends: libc6 (>= 2.35), libasound2t64 | libasound2, libssl3t64 | libssl3, libgl1, libxkbcommon0, udev
-          Recommends: libwayland-client0, libxcursor1, libxrandr2, libxi6, policykit-1 | pkexec
+          Depends: libc6 (>= 2.35), libasound2t64 | libasound2, libssl3t64 | libssl3, libgl1, libxkbcommon0
+          Recommends: libwayland-client0, libxcursor1, libxrandr2, libxi6
           Section: utils
           Priority: optional
           Description: Local voice dictation and a voice for your AI

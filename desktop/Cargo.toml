@@ -46,9 +46,9 @@ voiceos-core = { version = "0.1.0", path = "../core", default-features = false }
 voiceos-speak = { path = "../speak", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# The dictation key (read from /dev/input) and the paste keystroke (a virtual
-# keyboard on /dev/uinput). Both work the same under X11 and Wayland.
-evdev = "0.13"
+# The dictation shortcut (a key grab) and the paste (XTest), both through the
+# X server, so neither needs any permission. Pure Rust: nothing to link.
+x11rb = { version = "0.13", features = ["xtest", "xkb"] }
 # Without this, the clipboard cannot be set under Wayland while another
 # window has focus — which is always the case when dictating.
 arboard = { version = "3.6.1", features = ["wayland-data-control"] }

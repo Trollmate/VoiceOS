@@ -135,6 +135,7 @@ impl Engine {
             key_down_at: 0.0,
             parked: None,
             key_finished_at: f64::MIN,
+                tap_ended_session: false,
         };
         std::thread::spawn(move || worker.run(keys));
     }
@@ -180,6 +181,9 @@ struct Worker {
     /// release shows whether that was a tap (finish it) or a hold (drop it).
     parked: Option<Vec<f32>>,
     key_finished_at: f64,
+    /// The press now held ended a hands-free dictation. If it turns out to be
+    /// a tap, that is all it did: it must not start the next one.
+    tap_ended_session: bool,
 }
 
 /// How long after a key ends a dictation that further taps are taken as the
@@ -263,7 +267,8 @@ impl Worker {
                 // dropped: if the key comes straight back up it was a tap, and
                 // a tap ends that dictation the same way Return does.
                 self.parked = None;
-                if self.can_finish_by_key() {
+                self.tap_ended_session = self.session.is_active();
+                if self.can_finish_by_tap() {
                     self.parked = Some(self.stop_microphone());
                 }
                 if self.session.is_active() {
@@ -279,6 +284,7 @@ impl Worker {
                     // The release that ends a multi-tap, already handled.
                     return;
                 }
+                let ended_session = std::mem::take(&mut self.tap_ended_session);
                 let samples = self.stop_microphone();
 
                 if let Some(kept) = self.parked.take() {
@@ -291,6 +297,19 @@ impl Worker {
                         self.set_status(outcome);
                         return;
                     }
+                }
+
+                // A tap rather than a hold. From rest it starts a hands-free
+                // dictation, and the next tap ends it; a tap that just ended
+                // one (with nothing said in it) does nothing more.
+                if self.now() - self.key_down_at < voiceos_core::tap::TAP_WINDOW {
+                    if ended_session {
+                        self.set_status(Status::Idle);
+                    } else {
+                        let actions = self.session.toggle_latched();
+                        self.perform(actions);
+                    }
+                    return;
                 }
 
                 self.set_status(Status::Transcribing);
@@ -623,6 +642,12 @@ impl Worker {
         self.settings().return_ends_dictation && self.session.can_finish_by_key() && self.speech_heard
     }
 
+    /// The core says a tap of the shortcut may end this dictation, and
+    /// something has been said. Unlike Return, this needs no setting.
+    fn can_finish_by_tap(&self) -> bool {
+        self.session.can_finish_by_key() && self.speech_heard
+    }
+
     /// Return, kept from the app in front. Ends the dictation as "stop
     /// dictation" would, without the phrase and without the wait.
     fn finish_by_key(&mut self) {
@@ -677,12 +702,14 @@ impl Worker {
             Ok(mut recorder) => recorder.start(&device),
             Err(_) => Err(anyhow::anyhow!("the recorder is busy")),
         };
-        if let Err(error) = result {
-            self.set_status(Status::Failed(error.to_string()));
+        match result {
+            Ok(()) => crate::hotkey::set_listening(true),
+            Err(error) => self.set_status(Status::Failed(error.to_string())),
         }
     }
 
     fn stop_microphone(&mut self) -> Vec<f32> {
+        crate::hotkey::set_listening(false);
         self.recorder
             .lock()
             .map(|mut recorder| recorder.stop())

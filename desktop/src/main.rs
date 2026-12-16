@@ -65,9 +65,15 @@ fn main() -> eframe::Result<()> {
     // One copy at a time: a second one would watch the same key and paste
     // everything twice. If one is already running, it is brought forward.
     let port = voiceos_speak::protocol::port();
+    let toggle = std::env::args().any(|a| a == "--toggle");
     if voiceos_speak::protocol::send(&voiceos_speak::protocol::Command::Status, port).is_some() {
-        let _ = voiceos_speak::protocol::send(&voiceos_speak::protocol::Command::Show, port);
+        let command = if toggle { voiceos_speak::protocol::Command::Tap } else { voiceos_speak::protocol::Command::Show };
+        let _ = voiceos_speak::protocol::send(&command, port);
         return Ok(());
+    }
+    if toggle {
+        // Nothing running to tap: start normally, and the shortcut works next time.
+        eprintln!("VoiceOS was not running; starting it");
     }
     // Started at login: begin minimised, with the key already working.
     let start_minimized = std::env::args().any(|a| a == "--background");
@@ -94,11 +100,11 @@ fn main() -> eframe::Result<()> {
     let (key_sender, key_receiver) = mpsc::channel();
     let (update_sender, update_receiver) = mpsc::channel();
 
-    let chosen_key = config
+    let shortcut = config
         .lock()
-        .map(|c| hotkey::HotkeyChoice::from_settings(&c.hotkey))
-        .unwrap_or_else(|_| hotkey::default_choice());
-    hotkey::start(chosen_key, key_sender);
+        .map(|c| hotkey::Shortcut::from_settings(&c.hotkey))
+        .unwrap_or(hotkey::Shortcut::DEFAULT);
+    hotkey::start(shortcut, key_sender);
 
     // The speaking thread. It exists whether or not speech is switched on: it
     // costs nothing while idle, and the model is only loaded the first time
@@ -119,9 +125,14 @@ fn main() -> eframe::Result<()> {
         eprintln!("the voice server could not start: {error}");
     }
 
-    // Linux: the virtual keyboard takes a moment to be noticed by the desktop,
-    // so it is made now rather than at the first dictation.
-    std::thread::spawn(insert::prepare);
+    // `voiceos --toggle` (bound to a desktop shortcut under Wayland) reaches
+    // this copy as a tap of the dictation shortcut.
+    std::thread::spawn(|| loop {
+        if voiceos_speak::protocol::TAP_REQUESTED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            hotkey::tap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    });
 
     let engine = dictation::Engine::new();
     engine.run(

@@ -44,6 +44,12 @@ pub fn insert(text: &str) -> Result<()> {
     }
     std::thread::sleep(std::time::Duration::from_millis(SETTLE_MS));
 
+    #[cfg(target_os = "linux")]
+    if !platform::can_type() {
+        platform::keep_clipboard(clipboard);
+        return Err(anyhow::anyhow!("On the clipboard: press Ctrl+V"));
+    }
+
     send_paste();
 
     // Restoring immediately would race the paste, which reads the clipboard
@@ -54,13 +60,6 @@ pub fn insert(text: &str) -> Result<()> {
     }
     platform::keep_clipboard(clipboard);
     Ok(())
-}
-
-/// Gets ready to type before it is needed. On Linux this creates the virtual
-/// keyboard, which the desktop takes a moment to notice.
-pub fn prepare() {
-    #[cfg(target_os = "linux")]
-    platform::prepare();
 }
 
 /// Sends Return, for the hands-free loop where nothing should need a keyboard.
@@ -119,22 +118,21 @@ mod platform {
 
 #[cfg(target_os = "linux")]
 mod platform {
-    //! Linux: a virtual keyboard on /dev/uinput.
+    //! Linux under X11: the paste is typed through XTest, the X server's own
+    //! way for a program to send keys. No permission is needed.
     //!
-    //! The display server cannot be asked to type for another program under
-    //! Wayland, and XTest only works under X11. A virtual keyboard works under
-    //! both, because to the system it is simply another keyboard. Writing to
-    //! /dev/uinput needs the same one-time permission as reading the keys.
+    //! It is Shift+Insert rather than Ctrl+V: Ctrl+V does not paste in most
+    //! terminals, and Shift+Insert pastes everywhere — editors, browsers, chat
+    //! apps and terminals alike.
     //!
-    //! The paste is Shift+Insert rather than Ctrl+V: Ctrl+V does not paste in
-    //! most terminals, and Shift+Insert pastes everywhere — editors, browsers,
-    //! chat apps and terminals alike.
+    //! Under Wayland no program may type into another, so the text is left on
+    //! the clipboard and the person pastes it.
 
-    use evdev::uinput::VirtualDevice;
-    use evdev::{AttributeSet, EventType, InputEvent, KeyCode};
     use std::sync::Mutex;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ConnectionExt as _, KeyButMask, KEY_PRESS_EVENT, KEY_RELEASE_EVENT};
+    use x11rb::protocol::xtest::ConnectionExt as _;
 
-    static KEYBOARD: Mutex<Option<VirtualDevice>> = Mutex::new(None);
     /// Linux clipboards belong to a running program: when the last handle is
     /// dropped, what it put there can vanish. One handle is kept for the life
     /// of the program.
@@ -146,57 +144,52 @@ mod platform {
         }
     }
 
-    fn create() -> std::io::Result<VirtualDevice> {
-        let mut keys = AttributeSet::<KeyCode>::new();
-        for key in [KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_INSERT, KeyCode::KEY_ENTER] {
-            keys.insert(key);
-        }
-        let device = VirtualDevice::builder()?
-            .name(crate::hotkey::OWN_DEVICE)
-            .with_keys(&keys)?
-            .build()?;
-        // The desktop needs a moment to notice a new keyboard; keys sent before
-        // then are lost.
-        std::thread::sleep(std::time::Duration::from_millis(400));
-        Ok(device)
+    pub fn can_type() -> bool {
+        !crate::hotkey::is_wayland() && crate::hotkey::connection().is_some()
     }
 
-    /// Creates the virtual keyboard now rather than on the first dictation, so
-    /// the first paste is not the one that gets lost.
-    pub fn prepare() {
-        if let Ok(mut slot) = KEYBOARD.lock() {
-            if slot.is_none() {
-                match create() {
-                    Ok(device) => *slot = Some(device),
-                    Err(error) => eprintln!("the virtual keyboard could not be created: {error}"),
-                }
+    fn tap(keysyms: &[u32]) {
+        let Some((conn, root)) = crate::hotkey::connection() else { return };
+
+        // The shortcut that ended the dictation may still be held. Typing now
+        // would turn Shift+Insert into Ctrl+Alt+Shift+Insert, so wait — briefly
+        // — for the hand to come off the keys.
+        let held = KeyButMask::SHIFT | KeyButMask::CONTROL | KeyButMask::MOD1 | KeyButMask::MOD4;
+        for _ in 0..50 {
+            let pressed = conn
+                .query_pointer(root)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .map(|r| u16::from(r.mask) & u16::from(held) != 0)
+                .unwrap_or(false);
+            if !pressed {
+                break;
             }
+            std::thread::sleep(std::time::Duration::from_millis(30));
         }
-    }
 
-    fn tap(keys: &[KeyCode]) {
-        prepare();
-        let Ok(mut slot) = KEYBOARD.lock() else { return };
-        let Some(device) = slot.as_mut() else { return };
-        let event = |key: KeyCode, value: i32| InputEvent::new(EventType::KEY.0, key.code(), value);
-        // Pressed in order, released in reverse, each in its own report: some
-        // apps miss a modifier that arrives in the same report as the key.
-        for &key in keys {
-            let _ = device.emit(&[event(key, 1)]);
+        let codes: Vec<u8> = keysyms.iter().filter_map(|&k| crate::hotkey::keycode_for(&conn, k)).collect();
+        if codes.len() != keysyms.len() {
+            return;
+        }
+        for &code in &codes {
+            let _ = conn.xtest_fake_input(KEY_PRESS_EVENT, code, x11rb::CURRENT_TIME, root, 0, 0, 0);
+            let _ = conn.flush();
             std::thread::sleep(std::time::Duration::from_millis(8));
         }
-        for &key in keys.iter().rev() {
-            let _ = device.emit(&[event(key, 0)]);
+        for &code in codes.iter().rev() {
+            let _ = conn.xtest_fake_input(KEY_RELEASE_EVENT, code, x11rb::CURRENT_TIME, root, 0, 0, 0);
+            let _ = conn.flush();
             std::thread::sleep(std::time::Duration::from_millis(8));
         }
     }
 
     pub fn send_paste() {
-        tap(&[KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_INSERT]);
+        tap(&[0xffe1, 0xff63]); // Shift_L, Insert
     }
 
     pub fn press_return() {
-        tap(&[KeyCode::KEY_ENTER]);
+        tap(&[0xff0d]);
     }
 }
 

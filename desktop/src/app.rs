@@ -73,6 +73,8 @@ pub struct App {
     claude_connected: Option<bool>,
     /// Started at login: minimise on the first frame.
     start_minimized: bool,
+    /// The settings page is waiting for a new shortcut to be pressed.
+    recording_shortcut: bool,
 
     history: Vec<crate::history::Entry>,
     /// True when something has been dictated since the list was last read, so
@@ -115,6 +117,7 @@ impl App {
             voice_settings,
             claude_connected: None,
             start_minimized,
+            recording_shortcut: false,
         }
     }
 
@@ -186,19 +189,16 @@ impl eframe::App for App {
             if let Some(problem) = crate::hotkey::problem() {
                 ui.label(egui::RichText::new(problem).color(egui::Color32::from_rgb(220, 120, 90)));
                 #[cfg(target_os = "linux")]
-                {
-                    ui.label(
-                        egui::RichText::new(
-                            "VoiceOS needs to read the keyboard to see the dictation key, and to type the paste. Granting it lets programs you run at this desk read the keyboard.",
-                        )
-                        .small()
-                        .weak(),
-                    );
-                    if ui.button("Grant keyboard access (asks for your password)").clicked() {
-                        if let Err(error) = crate::linux::grant_access() {
-                            self.notice = Some(error);
-                        }
-                    }
+                if crate::hotkey::is_wayland() && ui.button("Set it up for me (GNOME)").clicked() {
+                    let shortcut = self
+                        .config
+                        .lock()
+                        .map(|c| hotkey::Shortcut::from_settings(&c.hotkey))
+                        .unwrap_or(hotkey::Shortcut::DEFAULT);
+                    self.notice = Some(match crate::linux::setup_gnome_shortcut(shortcut) {
+                        Ok(()) => format!("Done: {} now starts dictation.", shortcut.label()),
+                        Err(error) => error,
+                    });
                 }
                 ui.separator();
             }
@@ -275,8 +275,8 @@ impl App {
         let hotkey_label = self
             .config
             .lock()
-            .map(|c| hotkey::HotkeyChoice::from_settings(&c.hotkey).label())
-            .unwrap_or("Right Alt");
+            .map(|c| hotkey::Shortcut::from_settings(&c.hotkey).label())
+            .unwrap_or_else(|_| hotkey::Shortcut::DEFAULT.label());
 
         ui.add_space(12.0);
         ui.heading("Dictation");
@@ -291,10 +291,10 @@ impl App {
             return;
         }
 
-        ui.label(format!("Hold {hotkey_label} anywhere and speak. Let go and the words appear."));
+        ui.label(format!("Tap {hotkey_label} and speak. Tap it again and the words appear."));
         ui.label(
             egui::RichText::new(
-                "Hold Shift with it for plain text: lower case, no punctuation. Escape while holding cancels.",
+                "Or hold it while you speak; the words appear when you let go. Escape cancels.",
             )
             .small()
             .weak(),
@@ -306,10 +306,9 @@ impl App {
             ui.label(egui::RichText::new("Hands free").strong());
             ui.label(
                 egui::RichText::new(format!(
-                    "Tap {hotkey_label} twice and the microphone stays open with nothing held. \
-                     Say \"send\" to finish, or \"scratch that\" to throw it away. \
-                     Tap three times to keep going, dictation after dictation, until you say \
-                     \"stop conversation\"."
+                    "While the microphone is open, say \"send\" to put the words in and press Return, \
+                     or \"scratch that\" to throw them away. Tap {hotkey_label} three times to keep \
+                     going, dictation after dictation, until you say \"stop conversation\"."
                 ))
                 .small()
                 .weak(),
@@ -817,26 +816,50 @@ impl App {
         };
 
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.label(egui::RichText::new("Dictation key").strong());
+            ui.label(egui::RichText::new("Dictation shortcut").strong());
             ui.label(
-                egui::RichText::new("Held down anywhere on the system while you speak.")
-                    .small()
-                    .weak(),
+                egui::RichText::new(
+                    "Tap it to start, tap again to put the words in. Or hold it, and the words go in when you let go.",
+                )
+                .small()
+                .weak(),
             );
-            let current = hotkey::HotkeyChoice::from_settings(&config.hotkey);
-            egui::ComboBox::from_id_salt("hotkey")
-                .selected_text(current.label())
-                .show_ui(ui, |ui| {
-                    for choice in hotkey::HotkeyChoice::all() {
-                        if ui.selectable_label(choice == current, choice.label()).clicked() {
-                            config.hotkey = choice.settings_name().to_string();
-                            // Takes effect on the very next keystroke: the hook
-                            // compares against a value that is simply updated.
-                            hotkey::set_key(choice);
-                            changed = true;
+            let current = hotkey::Shortcut::from_settings(&config.hotkey);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(current.label()).monospace());
+                if self.recording_shortcut {
+                    ui.label(egui::RichText::new("Press the new shortcut… (Esc cancels)").small());
+                    let pressed = ui.input(|input| {
+                        input.events.iter().find_map(|event| match event {
+                            egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
+                            _ => None,
+                        })
+                    });
+                    if let Some((key, modifiers)) = pressed {
+                        if key == egui::Key::Escape {
+                            self.recording_shortcut = false;
+                        } else if let Some(key) = hotkey::Key::from_egui(key) {
+                            let chosen = hotkey::Shortcut {
+                                ctrl: modifiers.ctrl,
+                                alt: modifiers.alt,
+                                shift: modifiers.shift,
+                                super_key: false,
+                                key,
+                            };
+                            if chosen.is_allowed() {
+                                config.hotkey = chosen.settings_name();
+                                hotkey::set_shortcut(chosen);
+                                changed = true;
+                                self.recording_shortcut = false;
+                            } else {
+                                self.notice = Some("Use Ctrl or Alt with it, or an F-key on its own.".into());
+                            }
                         }
                     }
-                });
+                } else if ui.button("Change").clicked() {
+                    self.recording_shortcut = true;
+                }
+            });
             ui.add_space(16.0);
 
             ui.label(egui::RichText::new("Microphone").strong());

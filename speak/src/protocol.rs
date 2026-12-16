@@ -66,7 +66,14 @@ pub enum Command {
     /// Another copy of the app was started: bring the running one forward
     /// instead. Sets `SHOW_REQUESTED`, which the app's window watches.
     Show,
+    /// `voiceos --toggle`: a tap of the dictation shortcut, for desktops where
+    /// the shortcut is bound in the system settings (Wayland). Sets
+    /// `TAP_REQUESTED`, which the Linux app watches.
+    Tap,
 }
+
+/// Raised by a `tap` message; the Linux app turns it into a shortcut tap.
+pub static TAP_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Raised by a `show` message; the window that owns the voice clears it.
 pub static SHOW_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -148,6 +155,7 @@ fn handle(stream: TcpStream, speech: &Speech, settings: &Arc<Mutex<VoiceSettings
         }
         Command::Status => {}
         Command::Show => SHOW_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed),
+        Command::Tap => TAP_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed),
     }
 
     let state = speech.state();
