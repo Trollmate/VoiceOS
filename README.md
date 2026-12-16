@@ -1,6 +1,6 @@
 # VoiceOS for Windows
 
-Local voice dictation for Windows. Hold a key, speak, release — your words appear
+Local voice dictation for Windows. Press a shortcut, speak — your words appear
 in whatever app you're typing in. Powered by
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) running fully on-device.
 Nothing leaves your machine.
@@ -32,19 +32,22 @@ it, updates and restarts.
 ## Usage
 
 1. Run `VoiceOS.exe` — a waveform icon appears in the system tray.
-2. **Hold Right Alt** and speak. A pill with a live waveform appears at the
-   bottom of the screen.
-3. Release the key. The pill shows processing dots, then the transcribed text is
-   inserted into the focused app.
+2. Tap **Ctrl+Alt+Space** to start, tap again to insert, or hold it while you
+   speak. A pill with a live waveform appears at the bottom of the screen.
+3. The pill shows processing dots, then the transcribed text is inserted into
+   the focused app.
 4. Press **Esc** while listening to cancel.
 
-Right-click the tray icon to change the push-to-talk key, pick a language, or
-open the dashboard.
+To use another shortcut: **Dashboard → Settings → Shortcut → Change**, then
+press the new combination (Esc cancels). It needs Ctrl, Alt or Win, except
+F1–F24, which may stand alone. If another program already uses the
+combination, Settings and the tray say so; pick a different one. The tray menu
+has **Change shortcut…** too.
 
-Available push-to-talk keys: Right Alt (default), Left Alt, Right Ctrl,
-Right Shift, Caps Lock, Numpad +. Keys that would otherwise type or toggle
-something — Right Alt, Caps Lock, Numpad + — are swallowed while VoiceOS is
-running, so they no longer perform their normal function.
+VoiceOS does not watch the keyboard. The shortcut is registered with Windows
+like any app's shortcut, so VoiceOS only ever hears about that one combination,
+no key loses its normal function, and antivirus products no longer see a
+keyboard hook. Esc is borrowed only while a recording runs.
 
 Pick your microphone under **Dashboard → Settings → Input device**. It defaults
 to whatever Windows considers the default.
@@ -64,8 +67,8 @@ Nothing is sent anywhere.
    **Read my AI's replies aloud** mutes this without disconnecting.
 4. For ChatGPT or any other AI: copy the answer, then **Speak the clipboard**.
 
-Pressing the push-to-talk key always stops the voice first, so it never ends
-up in your dictation. Kokoro speaks English: a German reply is announced
+Starting a dictation always stops the voice first, so it never ends up in
+your dictation. Kokoro speaks English: a German reply is announced
 rather than read. Without the voice downloaded, nothing of this runs and
 dictation works exactly as before.
 
@@ -119,12 +122,8 @@ Pick one under **Dashboard → Settings** and click **Download**.
 
 ## Differences from the macOS version
 
-- **No Fn key option.** On Windows the Fn key is handled in keyboard firmware and
-  never reaches the OS, so it can't be hooked. Right Alt is the default; Left
-  Alt, Right Ctrl, Right Shift, Caps Lock, and Numpad + are also available.
-- **Right Alt is swallowed while VoiceOS runs.** On layouts where Right Alt is
-  AltGr, that means AltGr won't type special characters. Switch the push-to-talk
-  key to Right Ctrl if you need AltGr.
+- **A shortcut instead of the Fn key.** Ctrl+Alt+Space by default, tapped or
+  held; the same gesture and the same default as the Linux build.
 - **No Accessibility permission.** Windows has no equivalent, so that whole setup
   step disappears. Microphone privacy settings still apply — the dashboard links
   to them.
@@ -139,7 +138,7 @@ Logs are at `%APPDATA%\VoiceOS\log.txt` — reachable from **Settings → Log fi
 | "No model yet - see Settings" | No model downloaded: Dashboard → Settings → Download |
 | "Microphone unavailable" | No input device, or mic access is blocked in Windows privacy settings |
 | "Copied to clipboard" instead of pasting | The target window closed during transcription; the text is on the clipboard |
-| Hotkey stops working | Another app installed a conflicting hook, or VoiceOS was blocked by a security tool. Restart VoiceOS. |
+| "…is already used by another program" | Another app registered the same shortcut first. Settings → Shortcut → Change, and pick another one |
 | Very slow transcription | Running on CPU: download GPU acceleration (NVIDIA) or pick a smaller model |
 | Claude Code replies are not read out | The session was started before connecting: start a new one. Check **Voice on** and **Read my AI's replies aloud** |
 
@@ -147,9 +146,9 @@ Logs are at `%APPDATA%\VoiceOS\log.txt` — reachable from **Settings → Log fi
 
 ```
 src/VoiceOS/
-  App.xaml.cs              entry point, wires hook -> controller -> overlay
+  App.xaml.cs              entry point, wires shortcut -> controller -> overlay
   Core/DictationController record -> transcribe -> insert cycle
-  Input/                   low-level keyboard hook, push-to-talk key mapping
+  Input/                   registered shortcut (RegisterHotKey), tap/hold logic
   Audio/                   WASAPI capture, 16 kHz mono resample, WAV writer, file decoder
   Overlay/                 floating pill: waveform / processing / done / error
   Whisper/                 runs whisper-cli.exe, cleans the transcript
