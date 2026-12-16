@@ -98,7 +98,7 @@ public sealed class DictationController : IDisposable
             }
             catch (WhisperMissingException ex)
             {
-                failure = "Model not found - run setup.ps1";
+                failure = "No model yet - see Settings";
                 Log.Write(ex.Message);
             }
             catch (Exception ex)
@@ -184,7 +184,7 @@ public sealed class DictationController : IDisposable
             }
             catch (WhisperMissingException ex)
             {
-                errorMessage = "Model not found - run setup.ps1";
+                errorMessage = "No model yet - see Settings";
                 hideDelay = 2.5;
                 Log.Write(ex.Message);
             }

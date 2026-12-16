@@ -9,3 +9,6 @@ dist/
 
 # Installer staging and output.
 build/
+
+# Local tool caches.
+.impeccable/

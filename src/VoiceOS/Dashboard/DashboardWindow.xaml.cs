@@ -39,6 +39,8 @@ public partial class DashboardWindow : Window
         DarkChrome.Apply(new WindowInteropHelper(this).Handle, caption, border);
     }
 
+    public void ShowSettings() => Nav.SelectedIndex = 3;
+
     private void OnNavChanged(object sender, SelectionChangedEventArgs e) => ShowPane(Nav.SelectedIndex);
 
     private void ShowPane(int index)

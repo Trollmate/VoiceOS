@@ -62,15 +62,44 @@
             <TextBlock Text="MODEL" Style="{StaticResource SectionLabel}" Margin="4,0,0,8" />
             <Border Style="{StaticResource Card}" Margin="0,0,0,24">
                 <StackPanel>
+                    <StackPanel Margin="16,12">
+                        <TextBlock Text="Your PC" FontSize="13" FontWeight="Medium" />
+                        <TextBlock x:Name="HardwareText" FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                        <TextBlock x:Name="RecommendationText" FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextPrimary}" Margin="0,6,0,0" />
+                    </StackPanel>
+
+                    <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
                     <Grid Margin="16,12">
-                        <StackPanel VerticalAlignment="Center">
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,330,0">
                             <TextBlock Text="Whisper model" FontSize="13" FontWeight="Medium" />
-                            <TextBlock x:Name="ModelCaption" FontSize="11"
+                            <TextBlock x:Name="ModelCaption" FontSize="11" TextWrapping="Wrap"
                                        Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
                         </StackPanel>
-                        <ComboBox x:Name="ModelBox" Width="230" HorizontalAlignment="Right"
-                                  VerticalAlignment="Center" SelectionChanged="OnModelChanged" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                    VerticalAlignment="Center">
+                            <ComboBox x:Name="ModelBox" Width="230" SelectionChanged="OnModelChanged" />
+                            <Button x:Name="ModelDownload" Content="Download" Margin="8,0,0,0" Padding="10,5"
+                                    Click="OnDownloadModel" />
+                        </StackPanel>
                     </Grid>
+
+                    <Border x:Name="GpuDivider" Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
+
+                    <Grid x:Name="GpuRow" Margin="16,12">
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,110,0">
+                            <TextBlock Text="GPU acceleration" FontSize="13" FontWeight="Medium" />
+                            <TextBlock x:Name="GpuCaption" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button x:Name="GpuDownload" Content="Download" HorizontalAlignment="Right"
+                                VerticalAlignment="Center" Click="OnDownloadGpuPack" />
+                    </Grid>
+
+                    <ProgressBar x:Name="DownloadProgress" Height="4" Margin="16,0,16,10"
+                                 Minimum="0" Maximum="1" Visibility="Collapsed" />
 
                     <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
 
@@ -84,6 +113,21 @@
                                 VerticalAlignment="Center" Click="OnOpenRuntimeFolder" />
                     </Grid>
                 </StackPanel>
+            </Border>
+
+            <!-- Updates -->
+            <TextBlock Text="UPDATES" Style="{StaticResource SectionLabel}" Margin="4,0,0,8" />
+            <Border Style="{StaticResource Card}" Margin="0,0,0,24">
+                <Grid Margin="16,12">
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,160,0">
+                        <TextBlock x:Name="VersionText" FontSize="13" FontWeight="Medium" />
+                        <TextBlock x:Name="UpdateCaption" FontSize="11" TextWrapping="Wrap"
+                                   Text="VoiceOS checks for a new version when it starts."
+                                   Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                    </StackPanel>
+                    <Button x:Name="UpdateButton" Content="Check for updates" HorizontalAlignment="Right"
+                            VerticalAlignment="Center" Click="OnCheckUpdates" />
+                </Grid>
             </Border>
 
             <!-- System -->

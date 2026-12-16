@@ -60,6 +60,27 @@ internal static class GpuMemory
         }
     }
 
+    /// <summary>Name and total VRAM (MiB) of the first NVIDIA GPU, or null when there is none.</summary>
+    public static (string Name, long TotalMb)? Describe()
+    {
+        lock (Gate)
+        {
+            if (FreeMebibytes() == null) return null;
+            try
+            {
+                if (NvmlGetHandle(0, out var device) != 0 || NvmlGetMemoryInfo(device, out var memory) != 0) return null;
+                var name = new System.Text.StringBuilder(96);
+                var label = NvmlGetName(device, name, (uint)name.Capacity) == 0 ? name.ToString() : "NVIDIA GPU";
+                return (label, (long)(memory.Total / (1024 * 1024)));
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Could not describe the GPU: {ex.Message}");
+                return null;
+            }
+        }
+    }
+
     /// <summary>Stops asking; the answer will not start working later.</summary>
     private static long? Disable()
     {
@@ -80,6 +101,9 @@ internal static class GpuMemory
 
     [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByIndex_v2")]
     private static extern int NvmlGetHandle(uint index, out IntPtr device);
+
+    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetName", CharSet = CharSet.Ansi)]
+    private static extern int NvmlGetName(IntPtr device, System.Text.StringBuilder name, uint length);
 
     [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetMemoryInfo")]
     private static extern int NvmlGetMemoryInfo(IntPtr device, out NvmlMemory memory);

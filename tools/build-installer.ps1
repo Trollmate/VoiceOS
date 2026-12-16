@@ -13,18 +13,13 @@
 .PARAMETER Version
     Version stamped into the installer and the Apps list. Default 1.0.0.
 
-.PARAMETER ExcludeModel
-    Leave the ~1.6 GB speech model out, for a small installer. The app then
-    prompts to fetch one with tools\setup.ps1 after installing.
-
 .EXAMPLE
-    .\tools\build-installer.ps1
-    .\tools\build-installer.ps1 -Version 1.1.0 -ExcludeModel
+    .\tools\setup.ps1 -Cpu -NoModel   # once, for runtime\
+    .\tools\build-installer.ps1 -Version 1.1.0
 #>
 [CmdletBinding()]
 param(
-    [string] $Version = '1.0.0',
-    [switch] $ExcludeModel
+    [string] $Version = '1.1.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -111,16 +106,8 @@ Write-Host ("Staged     : {0:N0} files, {1:N0} MB" -f `
     (Get-ChildItem -Recurse -File $stage).Count, ($staged / 1MB))
 
 $arguments = @("/DAppVersion=$Version", "`"$script`"")
-if ($ExcludeModel) {
-    $arguments = @('/DExcludeModel') + $arguments
-    Write-Host 'Model      : excluded'
-} else {
-    $model = Get-ChildItem (Join-Path $root 'runtime') -Filter '*.bin' -ErrorAction SilentlyContinue
-    if ($model) {
-        Write-Host ("Model      : {0} ({1:N0} MB)" -f $model[0].Name, ($model[0].Length / 1MB))
-    } else {
-        Write-Warning 'No model found in runtime\. The installer will tell the user to fetch one.'
-    }
+if (-not (Test-Path (Join-Path $root 'runtime\whisper-server.exe'))) {
+    throw 'runtime\whisper-server.exe is missing. Run tools\setup.ps1 -Cpu -NoModel first.'
 }
 
 Write-Host "`nCompiling installer..." -ForegroundColor Cyan

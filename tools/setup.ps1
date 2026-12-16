@@ -1,5 +1,9 @@
 ﻿# Downloads the whisper.cpp Windows runtime and a model into runtime/.
 # No C++ toolchain required - uses the official prebuilt release binaries.
+#
+#   -Cpu      the small CPU-only build (what the installer ships); default is CUDA 12
+#   -NoModel  skip the model (the app downloads models itself)
+param([switch] $Cpu, [switch] $NoModel)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -79,32 +83,24 @@ $serverPath = Join-Path $runtime 'whisper-server.exe'
 if ((Test-Path $cliPath) -and (Test-Path $serverPath)) {
     Write-Host "whisper binaries already present, skipping." -ForegroundColor DarkGray
 } else {
-    Write-Host "Querying latest whisper.cpp release..." -ForegroundColor Cyan
-    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest' `
-        -Headers @{ 'User-Agent' = 'VoiceOS-Setup' } -UseBasicParsing
-
-    # Prefer the CUDA 12 build: it is the only one that ships the cuBLAS DLLs, so
-    # it runs on the GPU without a CUDA toolkit installed. The 11.8 archive omits
-    # cublas64_11.dll and silently falls back to CPU, which is ~60x slower.
-    # Order: cublas 12 -> cublas (any) -> BLAS CPU -> plain CPU.
-    $patterns = @(
-        'cublas-12.*bin-x64\.zip$',
-        'cublas.*bin-x64\.zip$',
-        'blas-bin-x64\.zip$',
-        '^whisper-bin-x64\.zip$'
-    )
-
-    $asset = $null
-    foreach ($pattern in $patterns) {
-        $asset = $release.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
-        if ($asset) { break }
+    # Pinned, with the SHA-256 GitHub records for each asset: "latest" moved to
+    # tags without Windows binaries (v1.9.x), and the app's GPU pack is this build.
+    # Keep in step with Downloads.WhisperBuild in the app.
+    $build = 'b5907'
+    $asset = if ($Cpu) {
+        @{ name = 'whisper-bin-x64.zip'; size = 9168428; sha = 'ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b' }
+    } else {
+        @{ name = 'whisper-bin-win-cuda-12.4.0-x64.zip'; size = 735571214; sha = '34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039' }
     }
-
-    if (-not $asset) { throw "No win-x64 asset found in whisper.cpp release $($release.tag_name)." }
+    $url = "https://github.com/ggml-org/whisper.cpp/releases/download/$build/$($asset.name)"
 
     Write-Host "Downloading $($asset.name) ($([math]::Round($asset.size/1MB,1)) MB)..." -ForegroundColor Cyan
     $zip = Join-Path $env:TEMP $asset.name
-    Save-Download -Url $asset.browser_download_url -Destination $zip -ExpectedBytes $asset.size
+    Save-Download -Url $url -Destination $zip -ExpectedBytes $asset.size
+    if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $asset.sha) {
+        Remove-Item $zip -Force
+        throw "$($asset.name) does not match its pinned SHA-256."
+    }
 
     Write-Host "Extracting..." -ForegroundColor Cyan
     $staging = Join-Path $env:TEMP ('whisper-extract-' + [guid]::NewGuid().ToString('N'))
@@ -114,7 +110,7 @@ if ((Test-Path $cliPath) -and (Test-Path $serverPath)) {
     # take only what the app needs - the archives also carry a dozen unrelated
     # example and test executables.
     Get-ChildItem -Path $staging -Recurse -File |
-        Where-Object { $_.Extension -eq '.dll' -or $_.Name -in 'whisper-cli.exe', 'whisper-server.exe', 'main.exe' } |
+        Where-Object { $_.Extension -eq '.dll' -or $_.Name -in 'whisper-cli.exe', 'whisper-server.exe' } |
         ForEach-Object { Copy-Item $_.FullName -Destination $runtime -Force }
 
     Remove-Item $staging -Recurse -Force
@@ -134,7 +130,9 @@ if ((Test-Path $cliPath) -and (Test-Path $serverPath)) {
 
 # --- model ----------------------------------------------------------------
 
-if (Test-Path $modelPath) {
+if ($NoModel) {
+    Write-Host "Model skipped." -ForegroundColor DarkGray
+} elseif (Test-Path $modelPath) {
     $mb = [math]::Round((Get-Item $modelPath).Length / 1MB, 1)
     Write-Host "$modelName already present ($mb MB), skipping." -ForegroundColor DarkGray
 } else {

@@ -77,6 +77,9 @@ public sealed class WhisperServer : IDisposable
         _idleTimer = new System.Threading.Timer(_ => ReleaseIfIdle(), null, IdleCheckInterval, IdleCheckInterval);
     }
 
+    /// <summary>The CUDA build is used only while an NVIDIA GPU is actually there to run it.</summary>
+    public static bool UsesGpuPack => Setup.Downloads.GpuPackInstalled && Interop.GpuMemory.FreeMebibytes() != null;
+
     /// <summary>Where the runtime lives, or null if setup hasn't been run.</summary>
     public static string? RuntimeDirectory
     {
@@ -95,6 +98,14 @@ public sealed class WhisperServer : IDisposable
 
     public static string? Locate(string name)
     {
+        // Downloaded models and the GPU pack live in %LOCALAPPDATA%\VoiceOS, which stays writable.
+        if (name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+        {
+            var downloaded = Path.Combine(Setup.Downloads.ModelsDirectory, name);
+            if (File.Exists(downloaded)) return downloaded;
+        }
+        if (name == "whisper-server.exe" && UsesGpuPack) return Path.Combine(Setup.Downloads.GpuPackDirectory, name);
+
         var direct = Path.Combine(AppContext.BaseDirectory, name);
         if (File.Exists(direct)) return direct;
 
@@ -129,6 +140,13 @@ public sealed class WhisperServer : IDisposable
                 Log.Write($"Model prewarm failed: {ex.Message}");
             }
         });
+    }
+
+    /// <summary>Restarts on whatever is now installed (a new model, or the GPU pack), unless a dictation is running.</summary>
+    public void Reload()
+    {
+        if (Volatile.Read(ref _inFlight) == 0) StopProcess();
+        Prewarm();
     }
 
     /// <summary>Loaded, listening, and holding the model the user has selected.</summary>
@@ -291,7 +309,7 @@ public sealed class WhisperServer : IDisposable
         {
             var missing = serverPath == null ? "whisper-server.exe" : model;
             throw new WhisperMissingException(
-                $"{missing} not found. Run tools\\setup.ps1 to download the whisper runtime.");
+                $"{missing} not found. Download a model under Dashboard > Settings.");
         }
 
         var port = FreePort();
@@ -311,7 +329,7 @@ public sealed class WhisperServer : IDisposable
                      "-m", modelPath,
                      "--host", "127.0.0.1",
                      "--port", port.ToString(),
-                     "-t", ThreadCount().ToString()
+                     "-t", ThreadCount(UsesGpuPack).ToString()
                  })
         {
             startInfo.ArgumentList.Add(arg);
@@ -406,7 +424,8 @@ public sealed class WhisperServer : IDisposable
     /// nothing and claimed all but two cores of the machine, which is what left
     /// the desktop crawling whenever a dictation ran.
     /// </summary>
-    private static int ThreadCount() => Math.Clamp(Environment.ProcessorCount - 2, 2, 4);
+    // On the GPU a few threads are plenty; on the CPU they are the whole speed.
+    private static int ThreadCount(bool gpu) => Math.Clamp(Environment.ProcessorCount - 2, 2, gpu ? 4 : 8);
 
     private static int FreePort()
     {

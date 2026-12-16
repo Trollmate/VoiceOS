@@ -60,12 +60,79 @@ public partial class App : Application
         // everything else starting up, and it runs at a lowered priority.
         Whisper.WhisperServer.Shared.Prewarm(TimeSpan.FromSeconds(3));
 
-        Log.Write($"VoiceOS started. Hotkey: {Settings.Current.Hotkey.Label()}");
+        Log.Write($"VoiceOS {Setup.Updater.CurrentVersion} started. Hotkey: {Settings.Current.Hotkey.Label()}");
 
-        if (e.Args.Contains("--dashboard")) ShowDashboard();
+        // Without a model nothing works, so a new install opens straight on the
+        // model choice, preselected for this PC.
+        var needsModel = Whisper.WhisperServer.Locate(Settings.Current.Model) == null;
+        if (needsModel)
+        {
+            Settings.Current.Model = Setup.ModelCatalog.Models.FirstOrDefault(m => Whisper.WhisperServer.Locate(m.File) != null)?.File
+                                     ?? Setup.ModelCatalog.Recommend(Setup.Downloads.DetectHardware()).Model.File;
+            Settings.Current.Save();
+        }
+
+        if (needsModel || e.Args.Contains("--settings")) ShowDashboard(settings: true);
+        else if (!Setup.Downloads.GpuPackInstalled && Interop.GpuMemory.FreeMebibytes() != null)
+            _tray.ShowBalloon("VoiceOS is running on the CPU",
+                "Your NVIDIA GPU can make it much faster: Dashboard > Settings > GPU acceleration > Download.");
+        else if (e.Args.Contains("--dashboard")) ShowDashboard();
+
+        _ = CheckForUpdateAsync();
     }
 
-    private void ShowDashboard()
+    private static async Task CheckForUpdateAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20));
+            if (await Setup.Updater.CheckAsync() is { } update) await OfferUpdateAsync(update);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Update check failed: {ex.Message}");
+        }
+    }
+
+    private static bool _offering;
+
+    /// <summary>Asks, then downloads the verified installer, runs it silently and exits so it can replace the files.</summary>
+    internal static async Task OfferUpdateAsync(Setup.UpdateInfo update)
+    {
+        if (_offering) return;
+        _offering = true;
+        try
+        {
+            var answer = MessageBox.Show(
+                $"VoiceOS {update.Version} is available (you have {Setup.Updater.CurrentVersion}).\n\nUpdate now? VoiceOS restarts by itself afterwards.",
+                "VoiceOS update", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (answer != MessageBoxResult.Yes) return;
+
+            var app = (App)Current;
+            app._tray?.ShowBalloon("Downloading update", $"VoiceOS {update.Version} installs when the download is done.");
+            var setup = await Setup.Updater.DownloadAsync(update, null);
+
+            // The installer refuses to run while this mutex exists.
+            _instanceMutex?.Dispose();
+            _instanceMutex = null;
+            System.Diagnostics.Process.Start(setup, "/SILENT /SUPPRESSMSGBOXES /NORESTART");
+            app.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Update failed: {ex}");
+            MessageBox.Show($"The update could not be installed:\n{ex.Message}", "VoiceOS update",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _offering = false;
+        }
+    }
+
+    private void ShowDashboard() => ShowDashboard(false);
+
+    private void ShowDashboard(bool settings)
     {
         Dispatcher.Invoke(() =>
         {
@@ -74,6 +141,7 @@ public partial class App : Application
                 _dashboard = new DashboardWindow();
                 _dashboard.Closed += (_, _) => _dashboard = null;
             }
+            if (settings) _dashboard.ShowSettings();
 
             _dashboard.Show();
             if (_dashboard.WindowState == WindowState.Minimized)

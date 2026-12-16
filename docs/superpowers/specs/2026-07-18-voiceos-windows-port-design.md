@@ -4,7 +4,7 @@
 **Status:** Approved
 
 Port of the macOS VoiceOS dictation app to Windows, preserving its behaviour and
-visual design. Source app: `S:\Claude\Code\app files\VoiceOS WIN\VoiceOS WIN`
+visual design. Source: the macOS VoiceOS app
 (12 Swift files, ~1500 lines).
 
 ## Goal

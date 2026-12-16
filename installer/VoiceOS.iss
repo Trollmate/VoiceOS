@@ -8,8 +8,12 @@
 ;  Needs Inno Setup 6.3 or later, for ArchitecturesAllowed=x64compatible.
 ;
 ;  Compile options (pass with ISCC /D):
-;    /DExcludeModel     leave the ~1.6 GB speech model out of the installer
 ;    /DAppVersion=1.2.3 stamp a version other than the default
+;
+;  No speech model and no CUDA libraries are bundled: the app downloads the
+;  model that suits the PC, and on NVIDIA PCs the CUDA build of whisper.cpp,
+;  from their official sources. That keeps the installer, and every update,
+;  small, and it never redistributes NVIDIA's DLLs.
 
 #define AppName        "VoiceOS"
 #define AppPublisher   "Trollmate"
@@ -82,20 +86,21 @@ Name: "startupentry"; Description: "Start {#AppName} when Windows starts"; Group
 ;  The published application. Self-contained, so this includes the runtime.
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-;  whisper.cpp binaries. Kept in runtime\ beside the executable, which is where
-;  WhisperServer.RuntimeDirectory looks for them.
-Source: "{#RuntimeDir}\*.exe"; DestDir: "{app}\runtime"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "{#RuntimeDir}\*.dll"; DestDir: "{app}\runtime"; Flags: ignoreversion skipifsourcedoesntexist
-
-;  The speech model. Already dense binary, so compressing it only costs build
-;  time. Omit it with /DExcludeModel and fetch it later with tools\setup.ps1.
-#ifndef ExcludeModel
-Source: "{#RuntimeDir}\*.bin"; DestDir: "{app}\runtime"; Flags: ignoreversion nocompression skipifsourcedoesntexist
-#endif
-
-;  So a model can still be downloaded after installing.
-Source: "..\tools\setup.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion skipifsourcedoesntexist
+;  whisper.cpp CPU binaries (tools\setup.ps1 -Cpu). Kept in runtime\ beside the
+;  executable, which is where WhisperServer.RuntimeDirectory looks for them.
+;  CUDA files are excluded even if a developer's runtime\ holds them.
+Source: "{#RuntimeDir}\*.exe"; DestDir: "{app}\runtime"; Flags: ignoreversion
+Source: "{#RuntimeDir}\*.dll"; DestDir: "{app}\runtime"; Excludes: "cublas*,cudart*,nvrtc*,nvblas*,ggml-cuda.dll"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+
+[InstallDelete]
+;  An older install shipped the CUDA build here. Mixing its DLLs with the new
+;  binaries would load mismatched libraries, so the old ones go first. A model
+;  left in runtime\ by such an install is kept and still found.
+Type: files; Name: "{app}\runtime\*.dll"
+Type: files; Name: "{app}\runtime\*.exe"
+Type: filesandordirs; Name: "{app}\tools"
 
 [Icons]
 ;  AppUserModelID keeps the taskbar button, the pinned shortcut and the running
@@ -110,6 +115,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Start {#AppName} now"; Flags: nowait postinstall skipifsilent
+;  The in-app updater runs setup silently after quitting; this brings it back.
+Filename: "{app}\{#AppExeName}"; Flags: nowait skipifnotsilent
 
 [Code]
 const
@@ -128,27 +135,15 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
 begin
+  {  The updater quits the app before starting setup, but it may still be
+     shutting down; AppMutex already made an interactive user close it. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM VoiceOS.exe',
+       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   StopWhisperServer;
   Result := '';
-end;
-
-{  A model is what makes the app usable; without one it installs fine and then
-   cannot transcribe, so say so plainly rather than leaving it to be discovered. }
-procedure CurStepChanged(CurStep: TSetupStep);
-var
-  Models: TFindRec;
-begin
-  if CurStep = ssPostInstall then
-  begin
-    if not FindFirst(ExpandConstant('{app}\runtime\*.bin'), Models) then
-      MsgBox('VoiceOS is installed, but no speech model was included.' + #13#10#13#10 +
-             'Run tools\setup.ps1 from the installation folder to download one, ' +
-             'or pick a model under Settings in the dashboard.',
-             mbInformation, MB_OK)
-    else
-      FindClose(Models);
-  end;
 end;
 
 {  Uninstall leaves nothing behind that would start the app or point at it. The
@@ -163,9 +158,12 @@ begin
     RegDeleteValue(HKEY_CURRENT_USER, RunKey, '{#AppName}');
     RegDeleteValue(HKEY_CURRENT_USER, ApprovalKey, '{#AppName}');
 
-    if DirExists(ExpandConstant('{userappdata}\VoiceOS')) then
-      if MsgBox('Remove your VoiceOS settings and dictation history as well?',
+    if DirExists(ExpandConstant('{userappdata}\VoiceOS')) or DirExists(ExpandConstant('{localappdata}\VoiceOS')) then
+      if MsgBox('Remove your VoiceOS settings, dictation history and downloaded models as well?',
                 mbConfirmation, MB_YESNO) = IDYES then
+      begin
         DelTree(ExpandConstant('{userappdata}\VoiceOS'), True, True, True);
+        DelTree(ExpandConstant('{localappdata}\VoiceOS'), True, True, True);
+      end;
   end;
 end;
