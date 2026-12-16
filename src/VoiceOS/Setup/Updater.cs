@@ -14,8 +14,8 @@ public sealed record UpdateInfo(Version Version, string SetupUrl, long Bytes, st
 /// </summary>
 public static class Updater
 {
-    /// <summary>The public repository releases are published to.</summary>
-    public const string Repository = "Trollmate/VoiceOS";
+    /// <summary>The public repository releases are published to (the source repository is private).</summary>
+    public const string Repository = "Trollmate/VoiceOS-releases";
 
     public static Version CurrentVersion =>
         Assembly.GetExecutingAssembly().GetName().Version is { } v ? new Version(v.Major, v.Minor, v.Build) : new Version(0, 0, 0);

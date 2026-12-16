@@ -11,7 +11,7 @@ and the same dictation flow.
 ## Install
 
 1. Download `VoiceOS-<version>-setup.exe` from the
-   [latest release](https://github.com/Trollmate/VoiceOS/releases/latest) and run it.
+   [latest release](https://github.com/Trollmate/VoiceOS-releases/releases/latest) and run it.
    No administrator rights needed. Windows SmartScreen may warn that the
    publisher is unknown (the installer is not code-signed): choose
    **More info → Run anyway**.
@@ -64,8 +64,16 @@ dotnet test tests\VoiceOS.Tests
 installer ships. `tools\build-installer.ps1 -Version 1.2.3` builds the installer
 (needs Inno Setup 6.3+).
 
-**Releasing:** push a tag `v1.2.3`. GitHub Actions runs the tests, builds the
-installer and publishes the release; installed copies then offer the update.
+**Releasing:** push a tag `v1.2.3`. GitHub Actions runs the tests and builds
+the installer as a run artifact. Publishing stays a deliberate step, so no token
+with write access to another repository lives here:
+
+```powershell
+gh run download <run-id> --repo Trollmate/VoiceOS --name installer
+gh release create v1.2.3 --repo Trollmate/VoiceOS-releases VoiceOS-1.2.3-setup.exe --title "VoiceOS 1.2.3"
+```
+
+Installed copies read `releases/latest` of VoiceOS-releases and offer the update.
 
 ## Models
 
