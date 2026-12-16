@@ -10,7 +10,7 @@
 #define AppName "VoiceOS"
 #define AppVersion "0.1.0"
 #define AppPublisher "VoiceOS"
-#define AppExe "voiceos-win.exe"
+#define AppExe "voiceos.exe"
 
 [Setup]
 AppName={#AppName}
@@ -48,7 +48,7 @@ Source: "stage\whisper-cli.exe"; DestDir: "{app}"; Flags: ignoreversion skipifso
 Source: "stage\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 ; No speech models are shipped. They are downloaded from inside the program, on
 ; its Models page, which is where a first run sends you.
-Source: "..\..\win\README.md"; DestDir: "{app}"; DestName: "README.md"; Flags: ignoreversion isreadme
+Source: "..\..\desktop\README.md"; DestDir: "{app}"; DestName: "README.md"; Flags: ignoreversion isreadme
 
 [Icons]
 Name: "{group}\VoiceOS"; Filename: "{app}\{#AppExe}"

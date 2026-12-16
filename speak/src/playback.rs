@@ -44,52 +44,14 @@ pub fn play(samples: &[f32], sample_rate: u32, speed: f32, stop: &Arc<AtomicBool
     let finished = Arc::new(AtomicBool::new(false));
 
     let data = Arc::new(prepared);
-    let stream = {
-        let data = Arc::clone(&data);
-        let cursor = Arc::clone(&cursor);
-        let finished = Arc::clone(&finished);
-        let stop = Arc::clone(stop);
-
-        device
-            .build_output_stream(
-                config.config(),
-                move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                    let mut index = cursor.lock().map(|c| *c).unwrap_or(0);
-
-                    if stop.load(Ordering::Relaxed) {
-                        // Silence rather than a hard cut: stopping mid-waveform
-                        // makes an audible click.
-                        out.fill(0.0);
-                        finished.store(true, Ordering::Relaxed);
-                        return;
-                    }
-
-                    for frame in out.chunks_mut(channels) {
-                        let sample = if index < data.len() {
-                            let value = data[index];
-                            index += 1;
-                            value
-                        } else {
-                            0.0
-                        };
-                        // The same sample to every channel: speech is mono and
-                        // belongs in the middle.
-                        for slot in frame.iter_mut() {
-                            *slot = sample;
-                        }
-                    }
-
-                    if let Ok(mut c) = cursor.lock() {
-                        *c = index;
-                    }
-                    if index >= data.len() {
-                        finished.store(true, Ordering::Relaxed);
-                    }
-                },
-                |error| eprintln!("audio output error: {error}"),
-                None,
-            )
-            .map_err(|error| error.to_string())?
+    // Most devices take f32, but not all: an ALSA or PipeWire default can be
+    // 16-bit. The callback is the same either way, with the sample converted
+    // on the way out.
+    let stream = match config.sample_format() {
+        cpal::SampleFormat::I16 => build::<i16>(&device, &config.config(), channels, &data, &cursor, &finished, stop)?,
+        cpal::SampleFormat::U16 => build::<u16>(&device, &config.config(), channels, &data, &cursor, &finished, stop)?,
+        cpal::SampleFormat::I32 => build::<i32>(&device, &config.config(), channels, &data, &cursor, &finished, stop)?,
+        _ => build::<f32>(&device, &config.config(), channels, &data, &cursor, &finished, stop)?,
     };
 
     stream.play().map_err(|error| error.to_string())?;
@@ -108,6 +70,59 @@ pub fn play(samples: &[f32], sample_rate: u32, speed: f32, stop: &Arc<AtomicBool
 
 /// The same linear resampling the capture side uses, for the same reason: at
 /// speech rates nothing better is audible.
+/// One output stream in the device's own sample type.
+fn build<T>(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    channels: usize,
+    data: &Arc<Vec<f32>>,
+    cursor: &Arc<Mutex<usize>>,
+    finished: &Arc<AtomicBool>,
+    stop: &Arc<AtomicBool>,
+) -> Result<cpal::Stream, String>
+where
+    T: cpal::SizedSample + cpal::FromSample<f32>,
+{
+    let data = Arc::clone(data);
+    let cursor = Arc::clone(cursor);
+    let finished = Arc::clone(finished);
+    let stop = Arc::clone(stop);
+    device
+        .build_output_stream(
+            config.clone(),
+            move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
+                let silence = T::from_sample(0.0f32);
+                if stop.load(Ordering::Relaxed) {
+                    out.fill(silence);
+                    finished.store(true, Ordering::Relaxed);
+                    return;
+                }
+                let mut index = cursor.lock().map(|c| *c).unwrap_or(0);
+                for frame in out.chunks_mut(channels) {
+                    let sample = if index < data.len() {
+                        index += 1;
+                        data[index - 1]
+                    } else {
+                        0.0
+                    };
+                    let value = T::from_sample(sample);
+                    for slot in frame.iter_mut() {
+                        *slot = value;
+                    }
+                }
+                if let Ok(mut c) = cursor.lock() {
+                    *c = index;
+                }
+                if index >= data.len() {
+                    finished.store(true, Ordering::Relaxed);
+                }
+            },
+            |error| eprintln!("audio output error: {error}"),
+            None,
+        )
+        .map_err(|error| error.to_string())
+}
+
 fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
     if from == to || input.is_empty() {
         return input.to_vec();

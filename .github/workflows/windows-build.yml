@@ -37,8 +37,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             core/target
-            win/target
-          key: windows-${{ hashFiles('core/Cargo.lock', 'win/Cargo.lock') }}
+            desktop/target
+          key: windows-${{ hashFiles('core/Cargo.lock', 'desktop/Cargo.lock') }}
 
       - name: Core tests, as the author builds it
         run: cargo test --manifest-path core/Cargo.toml
@@ -49,12 +49,12 @@ jobs:
       # --no-default-features is what keeps the personal address snippets out.
       # `speech` is then switched back on by name.
       - name: Build the published variant
-        run: cargo build --release --manifest-path win/Cargo.toml --no-default-features --features speech
+        run: cargo build --release --manifest-path desktop/Cargo.toml --no-default-features --features speech
 
       - name: Check the program carries nothing personal
         shell: pwsh
         run: |
-          $exe = "win/target/release/voiceos-win.exe"
+          $exe = "desktop/target/release/voiceos.exe"
           $text = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($exe))
           $found = [regex]::Matches($text, '(?i)blocksberg|vfxjohannes|[a-z0-9._%-]+@(gmail|yahoo)\.com') |
             ForEach-Object { $_.Value } | Sort-Object -Unique
@@ -69,7 +69,7 @@ jobs:
         run: |
           $dir = "VoiceOS-win-x86_64"
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item win/target/release/voiceos-win.exe "$dir/VoiceOS.exe"
+          Copy-Item desktop/target/release/voiceos.exe "$dir/VoiceOS.exe"
           Copy-Item packaging/win/README.txt "$dir/README.txt"
           Compress-Archive -Path $dir -DestinationPath "$dir.zip" -Force
           (Get-FileHash "$dir.zip" -Algorithm SHA256).Hash.ToLower() | Out-File -Encoding ascii "$dir.zip.sha256"

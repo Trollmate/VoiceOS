@@ -26,13 +26,13 @@ cargo build --release --target "$TARGET" --no-default-features
 
 echo "==> Staging"
 mkdir -p "$HERE/stage" "$HERE/Output"
-cp "$ROOT/win/target/$TARGET/release/voiceos-win.exe" "$HERE/stage/"
-cp "$ROOT/win/README.md" "$HERE/stage/"
+cp "$ROOT/desktop/target/$TARGET/release/voiceos.exe" "$HERE/stage/"
+cp "$ROOT/desktop/README.md" "$HERE/stage/"
 
 # The installer carries the program compressed. It is mostly a graphics stack,
 # which deflates to about a third, and that decides whether the finished file
 # can be sent to someone over a chat service.
-python3 - "$HERE/stage/voiceos-win.exe" <<'PYEOF'
+python3 - "$HERE/stage/voiceos.exe" <<'PYEOF'
 import sys, zlib, pathlib
 source = pathlib.Path(sys.argv[1])
 packed = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS)

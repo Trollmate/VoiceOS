@@ -1,7 +1,12 @@
 [package]
-name = "voiceos-win"
+name = "voiceos-desktop"
 version = "0.1.0"
 edition = "2024"
+
+# One name on every platform: `voiceos` on Linux, `voiceos.exe` on Windows.
+[[bin]]
+name = "voiceos"
+path = "src/main.rs"
 
 [features]
 # Speech synthesis is optional, and on by default.
@@ -13,7 +18,7 @@ edition = "2024"
 # (`--no-default-features`) gives you dictation and nothing else, and needs
 # nothing but Rust.
 default = ["speech", "personal-snippets"]
-speech = ["dep:any-tts"]
+speech = ["voiceos-speak/kokoro"]
 
 # Forwards to the core. On by default for the author's own builds; a published
 # build is made with `--no-default-features --features speech` so that no
@@ -21,7 +26,6 @@ speech = ["dep:any-tts"]
 personal-snippets = ["voiceos-core/personal-snippets"]
 
 [dependencies]
-any-tts = { version = "0.1.3", optional = true, default-features = false, features = ["kokoro", "download"] }
 anyhow = "1.0.104"
 arboard = "3.6.1"
 cpal = "0.18.2"
@@ -37,6 +41,17 @@ ureq = { version = "3.4.0", default-features = false, features = ["native-tls", 
 # stay on even when this crate is built with `--no-default-features`, and the
 # personal address snippets end up compiled into a published binary.
 voiceos-core = { version = "0.1.0", path = "../core", default-features = false }
+# The voice: Kokoro, the local server the Claude Code hook talks to, and the
+# hook itself. The same crate is the Windows app's voiceos-speak.exe.
+voiceos-speak = { path = "../speak", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The dictation key (read from /dev/input) and the paste keystroke (a virtual
+# keyboard on /dev/uinput). Both work the same under X11 and Wayland.
+evdev = "0.13"
+# Without this, the clipboard cannot be set under Wayland while another
+# window has focus — which is always the case when dictating.
+arboard = { version = "3.6.1", features = ["wayland-data-control"] }
 
 [target."cfg(windows)".dependencies]
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }

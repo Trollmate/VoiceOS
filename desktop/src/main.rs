@@ -50,10 +50,11 @@ mod dictation;
 mod history;
 mod hotkey;
 mod insert;
+#[cfg(target_os = "linux")]
+mod linux;
 mod models;
 mod overlay;
 mod paths;
-mod playback;
 mod tts;
 
 use std::sync::mpsc;
@@ -61,6 +62,16 @@ use std::sync::{Arc, Mutex};
 use voiceos_core::config::Config;
 
 fn main() -> eframe::Result<()> {
+    // One copy at a time: a second one would watch the same key and paste
+    // everything twice. If one is already running, it is brought forward.
+    let port = voiceos_speak::protocol::port();
+    if voiceos_speak::protocol::send(&voiceos_speak::protocol::Command::Status, port).is_some() {
+        let _ = voiceos_speak::protocol::send(&voiceos_speak::protocol::Command::Show, port);
+        return Ok(());
+    }
+    // Started at login: begin minimised, with the key already working.
+    let start_minimized = std::env::args().any(|a| a == "--background");
+
     // Settings live in one JSON file that the shared core owns, so the Windows
     // and macOS versions read and write exactly the same shape.
     let config = Arc::new(Mutex::new(Config::load(&paths::settings_path())));
@@ -86,13 +97,31 @@ fn main() -> eframe::Result<()> {
     let chosen_key = config
         .lock()
         .map(|c| hotkey::HotkeyChoice::from_settings(&c.hotkey))
-        .unwrap_or(hotkey::HotkeyChoice::RightAlt);
+        .unwrap_or_else(|_| hotkey::default_choice());
     hotkey::start(chosen_key, key_sender);
 
     // The speaking thread. It exists whether or not speech is switched on: it
     // costs nothing while idle, and the model is only loaded the first time
     // something is actually said.
     let speech = tts::Speech::start(paths::model_dir().join("Kokoro-82M"));
+
+    // The local voice server: Claude Code's hook hands replies to it. A port
+    // already taken means another copy of VoiceOS is running, which then
+    // speaks instead; nothing here depends on owning it.
+    let voice_settings = Arc::new(Mutex::new(
+        config.lock().map(|c| app::voice_settings_from(&c)).unwrap_or_default(),
+    ));
+    if let Err(error) = voiceos_speak::protocol::serve(
+        speech.clone(),
+        Arc::clone(&voice_settings),
+        port,
+    ) {
+        eprintln!("the voice server could not start: {error}");
+    }
+
+    // Linux: the virtual keyboard takes a moment to be noticed by the desktop,
+    // so it is made now rather than at the first dictation.
+    std::thread::spawn(insert::prepare);
 
     let engine = dictation::Engine::new();
     engine.run(
@@ -121,6 +150,8 @@ fn main() -> eframe::Result<()> {
                 update_receiver,
                 transcriber,
                 speech,
+                voice_settings,
+                start_minimized,
             )) as Box<dyn eframe::App>)
         }),
     )

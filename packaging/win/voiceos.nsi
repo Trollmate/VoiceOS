@@ -6,7 +6,7 @@
 ; building on Windows anyway; the two are interchangeable.
 ;
 ; Build:  makensis voiceos.nsi
-; Input:  stage\voiceos-win.exe   (plus anything else in stage\)
+; Input:  stage\voiceos.exe   (plus anything else in stage\)
 ; Output: Output\VoiceOS-Setup.exe
 
 Unicode true
@@ -28,7 +28,7 @@ ShowUninstDetails show
 !include "MUI2.nsh"
 
 !define MUI_ABORTWARNING
-!define MUI_FINISHPAGE_RUN "$INSTDIR\voiceos-win.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\voiceos.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Start VoiceOS"
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\README.md"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Read how to set it up"
@@ -46,7 +46,7 @@ Section "VoiceOS" SecMain
     SectionIn RO
     SetOutPath "$INSTDIR"
 
-    File "stage\voiceos-win.exe"
+    File "stage\voiceos.exe"
     File "stage\README.md"
     ; whisper-cli.exe and any DLLs beside it, when they were staged. Without
     ; them the program still installs and opens; its Models page says the engine
@@ -55,8 +55,8 @@ Section "VoiceOS" SecMain
     File /nonfatal "stage\*.dll"
 
     CreateDirectory "$SMPROGRAMS\VoiceOS"
-    CreateShortcut "$SMPROGRAMS\VoiceOS\VoiceOS.lnk" "$INSTDIR\voiceos-win.exe"
-    CreateShortcut "$DESKTOP\VoiceOS.lnk" "$INSTDIR\voiceos-win.exe"
+    CreateShortcut "$SMPROGRAMS\VoiceOS\VoiceOS.lnk" "$INSTDIR\voiceos.exe"
+    CreateShortcut "$DESKTOP\VoiceOS.lnk" "$INSTDIR\voiceos.exe"
 
     WriteRegStr HKCU "Software\VoiceOS" "InstallDir" "$INSTDIR"
 
@@ -64,7 +64,7 @@ Section "VoiceOS" SecMain
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VoiceOS" \
         "DisplayName" "VoiceOS"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VoiceOS" \
-        "DisplayIcon" "$INSTDIR\voiceos-win.exe"
+        "DisplayIcon" "$INSTDIR\voiceos.exe"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VoiceOS" \
         "DisplayVersion" "0.1.0"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VoiceOS" \
@@ -80,11 +80,11 @@ Section "VoiceOS" SecMain
 SectionEnd
 
 Section /o "Start VoiceOS when I sign in" SecStartup
-    CreateShortcut "$SMSTARTUP\VoiceOS.lnk" "$INSTDIR\voiceos-win.exe"
+    CreateShortcut "$SMSTARTUP\VoiceOS.lnk" "$INSTDIR\voiceos.exe"
 SectionEnd
 
 Section "Uninstall"
-    Delete "$INSTDIR\voiceos-win.exe"
+    Delete "$INSTDIR\voiceos.exe"
     Delete "$INSTDIR\whisper-cli.exe"
     Delete "$INSTDIR\README.md"
     Delete "$INSTDIR\*.dll"

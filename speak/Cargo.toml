@@ -1,0 +1,38 @@
+[package]
+name = "voiceos-speak"
+version = "0.1.0"
+edition = "2021"
+description = "VoiceOS voice: reads an assistant's replies aloud with Kokoro, on this machine."
+license = "MIT"
+
+[lib]
+name = "voiceos_speak"
+path = "src/lib.rs"
+
+# The same voice is used by the Linux app (in-process, through the library) and
+# by the Windows app (as this separate program, which the .NET app starts).
+[[bin]]
+name = "voiceos-speak"
+path = "src/main.rs"
+
+[features]
+# Without `kokoro` everything still builds — the server, the hook, the Claude
+# Code connection — and the voice reports that it cannot speak. That keeps the
+# program checkable on machines without a C compiler.
+default = ["kokoro"]
+kokoro = ["dep:any-tts"]
+
+[dependencies]
+any-tts = { version = "0.1.3", optional = true, default-features = false, features = ["kokoro"] }
+cpal = "0.18.2"
+serde = { version = "1", features = ["derive"] }
+# preserve_order: editing Claude Code's settings file must not reshuffle it.
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11.0"
+ureq = { version = "3.4.0", default-features = false, features = ["native-tls", "gzip"] }
+voiceos-core = { path = "../core", default-features = false }
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

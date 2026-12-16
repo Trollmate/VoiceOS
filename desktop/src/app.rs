@@ -63,6 +63,16 @@ pub struct App {
     voice_dir: PathBuf,
     /// Set while the voice is being fetched. The result lands in `notice`.
     voice_installing: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    /// Bytes of the voice fetched so far, for the progress bar.
+    voice_progress: Arc<std::sync::atomic::AtomicU64>,
+    /// What the local voice server answers with: voice, pace, and whether an
+    /// assistant's replies are read out. Kept in step with the settings.
+    voice_settings: Arc<Mutex<voiceos_speak::protocol::VoiceSettings>>,
+    /// Whether Claude Code's settings carry our hook. Read when the Voice page
+    /// opens rather than on every frame, since it means reading a file.
+    claude_connected: Option<bool>,
+    /// Started at login: minimise on the first frame.
+    start_minimized: bool,
 
     history: Vec<crate::history::Entry>,
     /// True when something has been dictated since the list was last read, so
@@ -77,6 +87,8 @@ impl App {
         updates: Receiver<Update>,
         transcriber: Arc<Mutex<Option<Box<dyn asr::Transcriber>>>>,
         speech: crate::tts::Speech,
+        voice_settings: Arc<Mutex<voiceos_speak::protocol::VoiceSettings>>,
+        start_minimized: bool,
     ) -> Self {
         let model_dir = paths::model_dir();
         let whisper_path = asr::WhisperCli::locate(&paths::config_dir());
@@ -99,6 +111,10 @@ impl App {
             speech,
             voice_dir: paths::model_dir().join("Kokoro-82M"),
             voice_installing: None,
+            voice_progress: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            voice_settings,
+            claude_connected: None,
+            start_minimized,
         }
     }
 
@@ -122,6 +138,9 @@ impl App {
             if let Err(error) = config.save(&paths::settings_path()) {
                 self.notice = Some(format!("Settings could not be saved: {error}"));
             }
+            if let Ok(mut voice) = self.voice_settings.lock() {
+                *voice = voice_settings_from(&config);
+            }
         }
     }
 }
@@ -129,6 +148,16 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if std::mem::take(&mut self.start_minimized) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+        // Someone started VoiceOS again while this one was running.
+        if voiceos_speak::protocol::SHOW_REQUESTED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
         // Drain whatever the dictation thread has reported since the last frame.
         while self.updates.try_recv().is_ok() {}
 
@@ -154,6 +183,25 @@ impl eframe::App for App {
             ui.separator();
 
             ui.vertical(|ui| {
+            if let Some(problem) = crate::hotkey::problem() {
+                ui.label(egui::RichText::new(problem).color(egui::Color32::from_rgb(220, 120, 90)));
+                #[cfg(target_os = "linux")]
+                {
+                    ui.label(
+                        egui::RichText::new(
+                            "VoiceOS needs to read the keyboard to see the dictation key, and to type the paste. Granting it lets programs you run at this desk read the keyboard.",
+                        )
+                        .small()
+                        .weak(),
+                    );
+                    if ui.button("Grant keyboard access (asks for your password)").clicked() {
+                        if let Err(error) = crate::linux::grant_access() {
+                            self.notice = Some(error);
+                        }
+                    }
+                }
+                ui.separator();
+            }
             if let Some(notice) = self.notice.clone() {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(notice).color(egui::Color32::from_rgb(220, 120, 90)));
@@ -380,7 +428,7 @@ impl App {
 
         egui::ScrollArea::vertical().show(ui, |ui| {
             let catalogue = models::catalogue();
-            for kind in [Kind::Transcription, Kind::Voice] {
+            for kind in [Kind::Transcription] {
                 let heading = match kind {
                     Kind::Transcription => "Transcription — one of these is required",
                     Kind::Voice => "Voices — only needed for conversation mode",
@@ -563,17 +611,13 @@ impl App {
             ui.add_space(6.0);
 
             if self.voice_installing.is_some() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(egui::RichText::new("Installing…").small());
-                });
-                ui.label(
-                    egui::RichText::new(
-                        "This one has no progress bar: the download is handled by the model library, which does not report one.",
-                    )
-                    .small()
-                    .weak(),
+                let done = self.voice_progress.load(std::sync::atomic::Ordering::Relaxed);
+                let total = voiceos_speak::model::total_size().max(1);
+                ui.add(
+                    egui::ProgressBar::new(done as f32 / total as f32)
+                        .text(format!("{} of {}", models::format_bytes(done), models::format_bytes(total))),
                 );
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
             } else if installed {
                 ui.label(egui::RichText::new("Installed").small());
             } else if ui.button("Install the voice").clicked() {
@@ -624,6 +668,46 @@ impl App {
                 .checkbox(&mut config.speak_dictation, "Read every dictation back")
                 .changed();
 
+            ui.add_space(16.0);
+            ui.label(egui::RichText::new("Your AI's replies").strong());
+            ui.label(
+                egui::RichText::new(
+                    "Claude Code can hand every reply to VoiceOS, which reads it out. Code, tables and links are skipped. Kokoro speaks English: a German reply is announced rather than read.",
+                )
+                .small()
+                .weak(),
+            );
+            changed |= ui
+                .checkbox(&mut config.speak_replies, "Read the replies aloud")
+                .changed();
+            let connected = *self.claude_connected.get_or_insert_with(voiceos_speak::claude::is_connected);
+            ui.horizontal(|ui| {
+                if connected {
+                    ui.label(egui::RichText::new("Claude Code is connected").small());
+                    if ui.small_button("Disconnect").clicked() {
+                        match voiceos_speak::claude::disconnect() {
+                            Ok(()) => self.claude_connected = Some(false),
+                            Err(error) => self.notice = Some(error),
+                        }
+                    }
+                } else if ui.button("Connect Claude Code").clicked() {
+                    match speak_program() {
+                        Some(program) => match voiceos_speak::claude::connect(&program) {
+                            Ok(()) => self.claude_connected = Some(true),
+                            Err(error) => self.notice = Some(error),
+                        },
+                        None => {
+                            self.notice = Some("voiceos-speak was not found beside VoiceOS. Reinstall VoiceOS.".into())
+                        }
+                    }
+                }
+            });
+            ui.label(
+                egui::RichText::new("Takes effect in Claude Code sessions started after connecting.")
+                    .small()
+                    .weak(),
+            );
+
             ui.add_space(18.0);
             ui.horizontal(|ui| {
                 if ui.button("Say something").clicked() {
@@ -633,6 +717,15 @@ impl App {
                         &config.speech_voice,
                         config.speech_speed,
                     );
+                }
+                #[cfg(target_os = "linux")]
+                if ui.button("Speak the selection").clicked() {
+                    use arboard::{GetExtLinux, LinuxClipboardKind};
+                    if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                        if let Ok(text) = clipboard.get().clipboard(LinuxClipboardKind::Primary).text() {
+                            self.speech.speak(&text, "en", &config.speech_voice, config.speech_speed);
+                        }
+                    }
                 }
                 if ui.button("Speak the clipboard").clicked() {
                     if let Ok(mut clipboard) = arboard::Clipboard::new() {
@@ -679,8 +772,13 @@ impl App {
     fn start_voice_install(&mut self) {
         let (sender, receiver) = std::sync::mpsc::channel();
         let target = self.voice_dir.clone();
+        let progress = Arc::clone(&self.voice_progress);
         std::thread::spawn(move || {
-            let _ = sender.send(crate::tts::download(&target));
+            let result = voiceos_speak::model::download(&target, |done, _| {
+                progress.store(done, std::sync::atomic::Ordering::Relaxed);
+                true
+            });
+            let _ = sender.send(result);
         });
         self.voice_installing = Some(receiver);
     }
@@ -840,6 +938,15 @@ impl App {
                 .small()
                 .weak(),
             );
+            #[cfg(target_os = "linux")]
+            {
+                let mut at_login = crate::linux::starts_at_login();
+                if ui.checkbox(&mut at_login, "Start VoiceOS when I log in").changed() {
+                    if let Err(error) = crate::linux::set_start_at_login(at_login) {
+                        self.notice = Some(format!("Could not change it: {error}"));
+                    }
+                }
+            }
             ui.add_space(8.0);
             if ui.button("Quit VoiceOS").clicked() {
                 quit_requested = true;
@@ -1006,4 +1113,21 @@ fn open_folder(path: &std::path::Path) {
     let _ = std::process::Command::new("open").arg(path).spawn();
     #[cfg(all(not(windows), not(target_os = "macos")))]
     let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+}
+
+/// What the voice server should know from the settings.
+pub fn voice_settings_from(config: &Config) -> voiceos_speak::protocol::VoiceSettings {
+    voiceos_speak::protocol::VoiceSettings {
+        voice: config.speech_voice.clone(),
+        speed: config.speech_speed,
+        muted: !(config.speech_enabled && config.speak_replies),
+    }
+}
+
+/// voiceos-speak, which Claude Code runs as its hook, lives beside this program.
+fn speak_program() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "voiceos-speak.exe" } else { "voiceos-speak" };
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let program = dir.join(name);
+    program.is_file().then_some(program)
 }

@@ -19,6 +19,7 @@ pub mod commands;
 pub mod config;
 pub mod lang;
 pub mod session;
+pub mod speakable;
 pub mod tap;
 pub mod text;
 

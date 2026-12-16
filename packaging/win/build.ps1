@@ -20,7 +20,7 @@ Write-Host "==> Staging files" -ForegroundColor Cyan
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage | Out-Null
 
-Copy-Item (Join-Path $root "win\target\release\voiceos-win.exe") $stage
+Copy-Item (Join-Path $root "desktop\target\release\voiceos.exe") $stage
 
 # whisper.cpp is a separate project with its own release binaries. Put
 # whisper-cli.exe (and any DLLs shipped with it) beside this script and they
@@ -43,7 +43,7 @@ $iscc = @(
 
 if (-not $iscc) {
     Write-Host "    Inno Setup was not found. The program is built at:" -ForegroundColor Yellow
-    Write-Host "    $stage\voiceos-win.exe"
+    Write-Host "    $stage\voiceos.exe"
     exit 0
 }
 

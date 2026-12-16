@@ -75,26 +75,6 @@ pub fn catalogue() -> Vec<Model> {
             approximate_bytes: 1_530_000_000,
             recommended: false,
         },
-        Model {
-            id: "kokoro",
-            name: "Kokoro (English voice)",
-            description: "Speech for conversation mode. Not needed for dictation.",
-            kind: Kind::Voice,
-            url: "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
-            file_name: "kokoro-v1.0.onnx",
-            approximate_bytes: 326_000_000,
-            recommended: false,
-        },
-        Model {
-            id: "kokoro-voices",
-            name: "Kokoro voice pack",
-            description: "The voices Kokoro speaks with. Install alongside Kokoro.",
-            kind: Kind::Voice,
-            url: "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
-            file_name: "voices-v1.0.bin",
-            approximate_bytes: 28_000_000,
-            recommended: false,
-        },
     ]
 }
 

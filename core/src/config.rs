@@ -68,6 +68,9 @@ pub struct Config {
     /// Read the words out when a hands-free dictation is held for review. This
     /// is the one that makes the loop usable without looking at anything.
     pub speak_on_review: bool,
+    /// Read an assistant's replies aloud when it is connected (Claude Code's
+    /// Stop hook). Needs `speech_enabled` as well.
+    pub speak_replies: bool,
 }
 
 impl Default for Config {
@@ -95,6 +98,7 @@ impl Default for Config {
             speech_speed: 1.0,
             speak_dictation: false,
             speak_on_review: true,
+            speak_replies: true,
         }
     }
 }
