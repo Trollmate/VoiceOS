@@ -105,7 +105,7 @@ $staged = (Get-ChildItem -Recurse -File $stage | Measure-Object -Property Length
 Write-Host ("Staged     : {0:N0} files, {1:N0} MB" -f `
     (Get-ChildItem -Recurse -File $stage).Count, ($staged / 1MB))
 
-$arguments = @("/DAppVersion=$Version", "`"$script`"")
+$arguments = @("/DAppVersion=$Version", $script)  # no manual quotes: pwsh 7 passes them through literally
 if (-not (Test-Path (Join-Path $root 'runtime\whisper-server.exe'))) {
     throw 'runtime\whisper-server.exe is missing. Run tools\setup.ps1 -Cpu -NoModel first.'
 }
