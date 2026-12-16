@@ -12,7 +12,7 @@ namespace VoiceOS;
 public partial class App : Application
 {
     private TrayIconController? _tray;
-    private LowLevelKeyboardHook? _hook;
+    private ShortcutRouter? _router;
     private DictationController? _controller;
     private OverlayWindow? _overlay;
     private DashboardWindow? _dashboard;
@@ -22,7 +22,8 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        // One instance only - two keyboard hooks would double every dictation.
+        // One instance only - a second could not register the shortcut anyway,
+        // and would only confuse matters by trying.
         _instanceMutex = new Mutex(true, @"Global\VoiceOS.SingleInstance", out var isFirst);
         if (!isFirst)
         {
@@ -40,14 +41,14 @@ public partial class App : Application
 
         _controller = new DictationController(_overlay);
 
-        _hook = new LowLevelKeyboardHook();
-        _hook.KeyDown += () => _controller.StartListening();
-        _hook.KeyUp += () => _controller.StopAndTranscribe();
-        _hook.Cancel += () => _controller.Cancel();
-        _hook.Start();
+        // One registered shortcut instead of watching the keyboard.
+        var shortcut = GlobalShortcut.Shared;
+        shortcut.Start(KeyCombination.Parse(Settings.Current.Shortcut));
+        _router = new ShortcutRouter(shortcut, _controller);
 
         _tray = new TrayIconController();
         _tray.DashboardRequested += ShowDashboard;
+        _tray.SettingsRequested += () => ShowDashboard(settings: true);
         _tray.QuitRequested += Shutdown;
 
         // If this copy is running, this is the copy that should start with
@@ -64,7 +65,7 @@ public partial class App : Application
         // Later still, and it loads its model only when first asked to speak.
         Voice.VoiceService.Shared.Apply(TimeSpan.FromSeconds(5));
 
-        Log.Write($"VoiceOS {Setup.Updater.CurrentVersion} started. Hotkey: {Settings.Current.Hotkey.Label()}");
+        Log.Write($"VoiceOS {Setup.Updater.CurrentVersion} started. Shortcut: {shortcut.Current.Label}");
 
         // Without a model nothing works, so a new install opens straight on the
         // model choice, preselected for this PC.
@@ -77,6 +78,12 @@ public partial class App : Application
         }
 
         if (needsModel || e.Args.Contains("--settings")) ShowDashboard(settings: true);
+        else if (shortcut.Problem is { } problem)
+        {
+            // Without its shortcut nothing can be dictated; say so and where to fix it.
+            _tray.ShowBalloon("Choose another shortcut", problem);
+            ShowDashboard(settings: true);
+        }
         else if (!Setup.Downloads.GpuPackInstalled && Interop.GpuMemory.FreeMebibytes() != null)
             _tray.ShowBalloon("VoiceOS is running on the CPU",
                 "Your NVIDIA GPU can make it much faster: Dashboard > Settings > GPU acceleration > Download.");
@@ -163,7 +170,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _hook?.Dispose();
+        _router?.Dispose();
+        GlobalShortcut.Shared.Dispose();
         _controller?.Dispose();
         _tray?.Dispose();
         Whisper.WhisperServer.Shared.Dispose();

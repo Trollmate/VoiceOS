@@ -34,6 +34,7 @@ public static class TextInserter
 
         // Give the target a moment to actually take focus before the keystroke.
         Thread.Sleep(40);
+        WaitForModifiersUp();
         SendCtrlV();
 
         // Restore the old clipboard once the paste has been consumed.
@@ -43,6 +44,23 @@ public static class TextInserter
         });
 
         return true;
+    }
+
+    /// <summary>
+    /// The shortcut is a combination such as Ctrl+Alt+Space. Someone who lets
+    /// go of Space first may still be holding Ctrl and Alt when a short
+    /// dictation is ready, and the paste would then arrive as Ctrl+Alt+V. Waits
+    /// briefly for every modifier to be up; usually they already are.
+    /// </summary>
+    private static void WaitForModifiersUp()
+    {
+        int[] modifiers = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN];
+        for (var waited = 0; waited < 1500; waited += 15)
+        {
+            if (!modifiers.Any(vk => (GetAsyncKeyState(vk) & 0x8000) != 0)) return;
+            Thread.Sleep(15);
+        }
+        Log.Write("A modifier key was still held; pasting anyway.");
     }
 
     private static void SendCtrlV()

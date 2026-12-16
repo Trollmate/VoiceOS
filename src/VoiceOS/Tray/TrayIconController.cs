@@ -15,6 +15,7 @@ public sealed class TrayIconController : IDisposable
     private readonly ToolStripMenuItem _hint;
 
     public event Action? DashboardRequested;
+    public event Action? SettingsRequested;
     public event Action? QuitRequested;
 
     public static readonly (string Title, string Code)[] Languages =
@@ -26,15 +27,15 @@ public sealed class TrayIconController : IDisposable
 
     public TrayIconController()
     {
-        _hint = new ToolStripMenuItem($"Hold {Settings.Current.Hotkey.Label()} to dictate")
-        {
-            Enabled = false
-        };
+        _hint = new ToolStripMenuItem(HintText()) { Enabled = false };
+
+        var change = new ToolStripMenuItem("Change shortcut…");
+        change.Click += (_, _) => SettingsRequested?.Invoke();
 
         var menu = new ContextMenuStrip();
         menu.Items.Add(_hint);
+        menu.Items.Add(change);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(BuildHotkeyMenu());
         menu.Items.Add(BuildLanguageMenu());
         menu.Items.Add(new ToolStripSeparator());
 
@@ -65,27 +66,11 @@ public sealed class TrayIconController : IDisposable
         _icon.DoubleClick += (_, _) => DashboardRequested?.Invoke();
     }
 
-    private ToolStripMenuItem BuildHotkeyMenu()
+    /// <summary>The current shortcut, or plainly why it does not work.</summary>
+    private static string HintText()
     {
-        var parent = new ToolStripMenuItem("Push-to-talk Key") { Name = "hotkey" };
-
-        foreach (var choice in Enum.GetValues<HotkeyChoice>())
-        {
-            var captured = choice;
-            var item = new ToolStripMenuItem(choice.Label())
-            {
-                Tag = choice,
-                Checked = Settings.Current.Hotkey == choice
-            };
-            item.Click += (_, _) =>
-            {
-                Settings.Current.Hotkey = captured;
-                Settings.Current.Save();
-            };
-            parent.DropDownItems.Add(item);
-        }
-
-        return parent;
+        var shortcut = GlobalShortcut.Shared;
+        return shortcut.Problem ?? $"Tap or hold {shortcut.Current.Label} to dictate";
     }
 
     private ToolStripMenuItem BuildLanguageMenu()
@@ -117,16 +102,12 @@ public sealed class TrayIconController : IDisposable
     /// </summary>
     private void RefreshMenu(ContextMenuStrip menu)
     {
-        _hint.Text = $"Hold {Settings.Current.Hotkey.Label()} to dictate";
+        _hint.Text = HintText();
 
         foreach (var item in menu.Items.OfType<ToolStripMenuItem>())
         {
             switch (item.Name)
             {
-                case "hotkey":
-                    foreach (var sub in item.DropDownItems.OfType<ToolStripMenuItem>())
-                        sub.Checked = (HotkeyChoice?)sub.Tag == Settings.Current.Hotkey;
-                    break;
                 case "language":
                     foreach (var sub in item.DropDownItems.OfType<ToolStripMenuItem>())
                         sub.Checked = (string?)sub.Tag == Settings.Current.Language;

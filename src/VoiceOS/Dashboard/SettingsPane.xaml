@@ -16,14 +16,20 @@
             <Border Style="{StaticResource Card}" Margin="0,0,0,24">
                 <StackPanel>
                     <Grid Margin="16,12">
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Push-to-talk key" FontSize="13" FontWeight="Medium" />
-                            <TextBlock Text="Hold this key anywhere to dictate. Release to insert."
-                                       FontSize="11" Foreground="{StaticResource TextSecondary}"
-                                       Margin="0,2,0,0" />
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,250,0">
+                            <TextBlock Text="Shortcut" FontSize="13" FontWeight="Medium" />
+                            <TextBlock x:Name="ShortcutCaption" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
                         </StackPanel>
-                        <ComboBox x:Name="HotkeyBox" Width="190" HorizontalAlignment="Right"
-                                  VerticalAlignment="Center" SelectionChanged="OnHotkeyChanged" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                    VerticalAlignment="Center">
+                            <Border Background="#FF2E2E36" CornerRadius="6" Padding="10,5" MinWidth="140">
+                                <TextBlock x:Name="ShortcutText" FontSize="12" FontWeight="Medium"
+                                           HorizontalAlignment="Center" />
+                            </Border>
+                            <Button x:Name="ShortcutButton" Content="Change" Margin="8,0,0,0" Padding="10,5"
+                                    MinWidth="70" Click="OnChangeShortcut" />
+                        </StackPanel>
                     </Grid>
 
                     <Border Height="1" Background="{StaticResource HairLine}" Margin="16,0" />
@@ -203,7 +209,7 @@
                             <StackPanel VerticalAlignment="Center" Margin="0,0,290,0">
                                 <TextBlock Text="Try it" FontSize="13" FontWeight="Medium" />
                                 <TextBlock x:Name="TryCaption" FontSize="11" TextWrapping="Wrap"
-                                           Text="Copy any AI's answer and play it here. Your push-to-talk key stops it."
+                                           Text="Copy any AI's answer and play it here. Starting a dictation stops it."
                                            Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"

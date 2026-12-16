@@ -41,7 +41,7 @@ public partial class OverviewPane : UserControl
 
         if (!hasData)
         {
-            EmptyHint.Text = $"Hold {Settings.Current.Hotkey.Label()} anywhere and start speaking.";
+            EmptyHint.Text = GlobalShortcut.Shared.Problem ?? GlobalShortcut.Shared.Current.Gesture;
             return;
         }
 

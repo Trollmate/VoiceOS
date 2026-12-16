@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using VoiceOS.Audio;
 using VoiceOS.Data;
 using VoiceOS.Input;
@@ -32,14 +34,21 @@ public partial class SettingsPane : UserControl
     {
         InitializeComponent();
         Refresh();
+
+        // Recording a shortcut ends if the pane loses the keyboard or closes,
+        // so the real shortcut is never left switched off.
+        IsKeyboardFocusWithinChanged += (_, e) =>
+        {
+            if (e.NewValue is false) CancelShortcutRecording();
+        };
+        Unloaded += (_, _) => CancelShortcutRecording();
     }
 
     public void Refresh()
     {
         _loading = true;
 
-        HotkeyBox.ItemsSource = Enum.GetValues<HotkeyChoice>().Select(c => c.Label()).ToList();
-        HotkeyBox.SelectedIndex = Array.IndexOf(Enum.GetValues<HotkeyChoice>(), Settings.Current.Hotkey);
+        if (!_recordingShortcut) ShowShortcut();
 
         LoadDevices();
 
@@ -187,11 +196,120 @@ public partial class SettingsPane : UserControl
         }
     }
 
+    // --- Shortcut ---------------------------------------------------------
+
+    private static readonly Brush ProblemBrush = new SolidColorBrush(Color.FromRgb(0xF5, 0xC2, 0x42));
+
+    /// <summary>"Change" was clicked and the next key combination becomes the shortcut.</summary>
+    private bool _recordingShortcut;
+
+    private void ShowShortcut(string? note = null)
+    {
+        var shortcut = GlobalShortcut.Shared;
+        ShortcutText.Text = shortcut.Current.Label;
+        ShortcutButton.Content = "Change";
+
+        var problem = note ?? shortcut.Problem;
+        ShowShortcutCaption(problem ?? shortcut.Current.Gesture, isProblem: problem != null);
+    }
+
+    private void ShowShortcutCaption(string text, bool isProblem)
+    {
+        ShortcutCaption.Text = text;
+        ShortcutCaption.Foreground = isProblem ? ProblemBrush : (Brush)FindResource("TextSecondary");
+    }
+
+    private void OnChangeShortcut(object sender, RoutedEventArgs e)
+    {
+        if (_recordingShortcut)
+        {
+            CancelShortcutRecording();
+            return;
+        }
+
+        // The current shortcut is let go meanwhile, so pressing it records it
+        // rather than starting a dictation.
+        _recordingShortcut = true;
+        GlobalShortcut.Shared.Suspend();
+
+        ShortcutText.Text = "Press keys…";
+        ShortcutButton.Content = "Cancel";
+        ShowShortcutCaption("Press the new combination. Esc cancels.", isProblem: false);
+        ShortcutButton.Focus();
+    }
+
+    private void CancelShortcutRecording()
+    {
+        if (!_recordingShortcut) return;
+        _recordingShortcut = false;
+        GlobalShortcut.Shared.Resume();
+        ShowShortcut();
+    }
+
+    protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        if (!_recordingShortcut)
+        {
+            base.OnPreviewKeyDown(e);
+            return;
+        }
+
+        // Every key goes to the recorder, not to the focused button.
+        e.Handled = true;
+
+        // With Alt down WPF reports the key as System and the real one separately.
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or
+            Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
+        {
+            return; // a modifier on its own: wait for the key that completes it
+        }
+
+        var modifiers = Keyboard.Modifiers;
+        if (key == Key.Escape && modifiers == ModifierKeys.None)
+        {
+            CancelShortcutRecording();
+            return;
+        }
+
+        var combination = KeyCombination.FromKeyPress(
+            KeyInterop.VirtualKeyFromKey(key),
+            ctrl: modifiers.HasFlag(ModifierKeys.Control),
+            alt: modifiers.HasFlag(ModifierKeys.Alt),
+            shift: modifiers.HasFlag(ModifierKeys.Shift),
+            win: modifiers.HasFlag(ModifierKeys.Windows));
+
+        if (combination == null)
+        {
+            ShowShortcutCaption("That key cannot be used. End it with a letter, digit, F-key, Space, " +
+                                "Insert, Home, End, Page Up or Page Down.", isProblem: true);
+            return;
+        }
+
+        if (!combination.IsAllowed)
+        {
+            ShowShortcutCaption($"{combination.Label} alone would stop that key from typing. " +
+                                "Add Ctrl, Alt or Win; only F-keys may stand alone.", isProblem: true);
+            return;
+        }
+
+        // Registering it either takes, or puts the previous one back.
+        _recordingShortcut = false;
+        var refusal = GlobalShortcut.Shared.TryChange(combination);
+        if (refusal == null)
+        {
+            Settings.Current.Shortcut = combination.SettingsName;
+            Settings.Current.Save();
+        }
+
+        ShowShortcut(refusal);
+    }
+
     // --- Voice ------------------------------------------------------------
 
     private const string TestSentence = "This is the VoiceOS voice, running entirely on your own computer.";
 
-    private const string TryHint = "Copy any AI's answer and play it here. Your push-to-talk key stops it.";
+    private const string TryHint = "Copy any AI's answer and play it here. Starting a dictation stops it.";
 
     /// <summary>
     /// Fills the voice section. Settings show at once; whether the voice is
@@ -416,13 +534,6 @@ public partial class SettingsPane : UserControl
     }
 
     // --- Handlers ---------------------------------------------------------
-
-    private void OnHotkeyChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || HotkeyBox.SelectedIndex < 0) return;
-        Settings.Current.Hotkey = Enum.GetValues<HotkeyChoice>()[HotkeyBox.SelectedIndex];
-        Settings.Current.Save();
-    }
 
     private void OnLanguageChanged(object sender, SelectionChangedEventArgs e)
     {

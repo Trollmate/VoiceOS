@@ -91,7 +91,11 @@ public partial class OverlayWindow : Window
         State = state;
 
         if (state == OverlayState.Error) ErrorText.Text = message ?? "Something went wrong";
-        if (state == OverlayState.Listening) Waveform.Reset();
+        if (state == OverlayState.Listening)
+        {
+            Waveform.Reset();
+            HintText.Text = VoiceOS.Input.GlobalShortcut.Shared.Current.Gesture;
+        }
 
         SetShown(PreparePanel, state == OverlayState.Preparing);
         SetShown(Waveform, state == OverlayState.Listening);
@@ -99,6 +103,7 @@ public partial class OverlayWindow : Window
         SetShown(Check, state == OverlayState.Done);
         SetShown(ReadyPanel, state == OverlayState.Ready);
         SetShown(ErrorPanel, state == OverlayState.Error);
+        SetShown(HintBubble, state == OverlayState.Listening);
 
         if (state == OverlayState.Processing) StartDots();
         else StopDots();

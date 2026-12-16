@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using VoiceOS.Audio;
 using VoiceOS.Data;
+using VoiceOS.Input;
 using VoiceOS.Overlay;
 using VoiceOS.Text;
 using VoiceOS.Voice;
@@ -12,8 +13,9 @@ using static VoiceOS.Interop.NativeMethods;
 namespace VoiceOS.Core;
 
 /// <summary>
-/// Orchestrates one dictation cycle: record while the key is held, transcribe on
-/// release, insert the result into the window that had focus.
+/// Orchestrates one dictation cycle: record, transcribe, insert the result into
+/// the window that had focus. When recording starts and stops is decided by the
+/// shortcut (see <see cref="ShortcutRouter"/>): held, or tapped on and off.
 /// Port of DictationController.swift.
 /// </summary>
 public sealed class DictationController : IDisposable
@@ -43,9 +45,21 @@ public sealed class DictationController : IDisposable
         _recorder.Level += OnLevel;
     }
 
+    /// <summary>
+    /// The microphone opened (true) or closed (false), for whatever reason.
+    /// Esc is claimed for exactly that long.
+    /// </summary>
+    public event Action<bool>? RecordingChanged;
+
+    /// <summary>What a press of the shortcut would find going on.</summary>
+    public DictationActivity Activity =>
+        _busy ? DictationActivity.Transcribing
+        : _recorder.IsRecording ? DictationActivity.Recording
+        : DictationActivity.Idle;
+
     public void StartListening()
     {
-        // The key always silences the voice first, so a reply being read out
+        // Recording always silences the voice first, so a reply being read out
         // never ends up in the dictation. Returns at once; does nothing when
         // the voice is not installed or switched off.
         VoiceService.Shared.Stop();
@@ -60,6 +74,7 @@ public sealed class DictationController : IDisposable
         {
             _recorder.Start();
             _startedAt = DateTime.Now;
+            RecordingChanged?.Invoke(true);
         }
         catch (Exception ex)
         {
@@ -126,7 +141,7 @@ public sealed class DictationController : IDisposable
         {
             // Nothing can come of the recording now, so end it here rather than
             // letting the key release start a transcription bound to fail too.
-            if (_recorder.IsRecording) _recorder.Stop();
+            if (_recorder.IsRecording) StopRecording();
 
             _overlay.UpdateState(OverlayState.Error, failure);
             _overlay.HideAfter(2.5);
@@ -153,12 +168,13 @@ public sealed class DictationController : IDisposable
     {
         if (!_recorder.IsRecording) return;
 
-        var samples = _recorder.Stop();
+        var samples = StopRecording();
         var duration = (DateTime.Now - _startedAt).TotalSeconds;
 
-        // Ignore accidental taps - except that a tap during a load is how the
-        // user asks for the model to be woken up, so the pill stays on the wait
-        // and OnModelSettled closes it with "Model ready".
+        // Ignore a recording too short to hold words - tapped on and straight
+        // off again. During a load that is how the user asks for the model to
+        // be woken up, so the pill stays on the wait and OnModelSettled closes
+        // it with "Model ready".
         if (duration < MinDurationSeconds || samples.Length < MinSamples)
         {
             OnUi(() =>
@@ -242,7 +258,7 @@ public sealed class DictationController : IDisposable
     public void Cancel()
     {
         var wasRecording = _recorder.IsRecording;
-        if (wasRecording) _recorder.Stop();
+        if (wasRecording) StopRecording();
 
         // Whatever the model does now, it no longer owns the pill.
         Interlocked.Increment(ref _prepareToken);
@@ -251,6 +267,13 @@ public sealed class DictationController : IDisposable
         {
             if (wasRecording || _overlay.State == OverlayState.Preparing) _overlay.HideAfter();
         });
+    }
+
+    private float[] StopRecording()
+    {
+        var samples = _recorder.Stop();
+        RecordingChanged?.Invoke(false);
+        return samples;
     }
 
     private void OnLevel(float level) => OnUi(() => _overlay.PushLevel(level));

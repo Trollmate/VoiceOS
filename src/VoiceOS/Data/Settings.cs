@@ -11,7 +11,12 @@ namespace VoiceOS.Data;
 /// </summary>
 public sealed class Settings
 {
-    public HotkeyChoice Hotkey { get; set; } = HotkeyChoice.RightAlt;
+    /// <summary>
+    /// The dictation shortcut, as text: "Ctrl+Alt+Space". The same spelling as
+    /// the Linux app. Older versions saved a push-to-talk key under "Hotkey"
+    /// instead; that value is simply no longer read, so they start on the default.
+    /// </summary>
+    public string Shortcut { get; set; } = KeyCombination.Default.SettingsName;
     public string Language { get; set; } = "auto";
     public string Model { get; set; } = "ggml-large-v3-turbo.bin";
 
@@ -70,8 +75,8 @@ public sealed class Settings
                 var loaded = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), JsonOptions);
                 if (loaded != null)
                 {
-                    // Guard against an out-of-range enum written by an older build.
-                    if (!Enum.IsDefined(loaded.Hotkey)) loaded.Hotkey = HotkeyChoice.RightAlt;
+                    // Anything unreadable or not allowed falls back to the default.
+                    loaded.Shortcut = KeyCombination.Parse(loaded.Shortcut).SettingsName;
                     if (string.IsNullOrWhiteSpace(loaded.Language)) loaded.Language = "auto";
                     if (string.IsNullOrWhiteSpace(loaded.Model)) loaded.Model = "ggml-large-v3-turbo.bin";
                     loaded.InputDeviceId ??= "";
