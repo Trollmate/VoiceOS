@@ -1,0 +1,158 @@
+# Builds the Linux app on Ubuntu 22.04, so it runs on any distribution with
+# glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Mint 21+, Fedora 36+.
+#
+# Produces two downloads of the same program:
+#   voiceos_<version>_amd64.deb       double-click install on Debian/Ubuntu/Mint
+#   VoiceOS-linux-x86_64.tar.gz       anything else: unpack, sh install.sh
+#
+# whisper.cpp is built here too, with every CPU variant (SSE up to AVX-512)
+# compiled as a separate library; the right one is picked at run time, so the
+# same download runs on an old laptop and a new desktop alike.
+#
+# Like the Windows build it does not publish. Releasing stays a deliberate step:
+#   gh run download <run-id> --repo Trollmate/VoiceOS --name VoiceOS-linux
+#   gh release create linux-v<version> --repo Trollmate/VoiceOS-releases --latest=false ...
+# `--latest=false` matters: installed Windows copies look for updates in the
+# latest release, and a Linux-only release must never be that.
+
+name: Linux build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["linux-v*"]
+    branches: ["linux"]
+
+permissions:
+  contents: read
+
+env:
+  WHISPER_TAG: v1.9.6
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config cmake libasound2-dev libssl-dev dpkg-dev
+
+      - name: Rust toolchain
+        run: rustup default stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+            speak/target
+            desktop/target
+          key: linux-${{ hashFiles('core/Cargo.lock', 'speak/Cargo.lock', 'desktop/Cargo.lock') }}
+
+      - name: Core and voice tests
+        run: |
+          cargo test --manifest-path core/Cargo.toml --no-default-features
+          cargo test --manifest-path speak/Cargo.toml --no-default-features
+
+      - name: Build whisper.cpp
+        run: |
+          git clone --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp.git whisper-src
+          cmake -S whisper-src -B whisper-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=ON \
+            -DGGML_NATIVE=OFF \
+            -DGGML_BACKEND_DL=ON \
+            -DGGML_CPU_ALL_VARIANTS=ON \
+            -DWHISPER_BUILD_TESTS=OFF \
+            -DWHISPER_BUILD_SERVER=OFF \
+            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN'
+          cmake --build whisper-build --config Release -j "$(nproc)" --target whisper-cli
+          # whisper-cli loads its CPU variants with dlopen, so they are not
+          # build dependencies of the target above: build everything.
+          cmake --build whisper-build --config Release -j "$(nproc)"
+
+      # --no-default-features keeps the personal address snippets out;
+      # `speech` is then switched back on by name.
+      - name: Build VoiceOS
+        run: |
+          cargo build --release --manifest-path desktop/Cargo.toml --no-default-features --features speech
+          cargo build --release --manifest-path speak/Cargo.toml
+
+      - name: Check the programs carry nothing personal
+        run: |
+          for exe in desktop/target/release/voiceos speak/target/release/voiceos-speak; do
+            if grep -aiEo 'blocksberg|vfxjohannes|[a-z0-9._%-]+@(gmail|yahoo)\.com' "$exe" | sort -u | grep .; then
+              echo "Personal strings found in $exe"; exit 1
+            fi
+          done
+          echo "Clean"
+
+      - name: Stage
+        run: |
+          version="$(grep -m1 '^version' desktop/Cargo.toml | cut -d'"' -f2)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          stage=stage/voiceos
+          mkdir -p "$stage/whisper"
+          cp desktop/target/release/voiceos speak/target/release/voiceos-speak "$stage/"
+          cp whisper-build/bin/whisper-cli "$stage/whisper/"
+          find whisper-build -name '*.so*' -exec cp -P {} "$stage/whisper/" \;
+          cp packaging/linux/grant-access.sh packaging/linux/remove-access.sh "$stage/"
+          ls -la "$stage" "$stage/whisper"
+          # Proof the libraries resolve from the folder itself, as shipped.
+          ldd "$stage/whisper/whisper-cli" | grep -v "not found" || true
+          if ldd "$stage/whisper/whisper-cli" | grep "not found"; then exit 1; fi
+
+      - name: Archive
+        run: |
+          dir="VoiceOS-linux-x86_64"
+          mkdir -p "$dir"
+          cp -R stage/voiceos/. "$dir/"
+          cp packaging/linux/install.sh packaging/linux/voiceos.desktop packaging/linux/voiceos.png packaging/linux/README.txt "$dir/"
+          tar czf "$dir.tar.gz" "$dir"
+          sha256sum "$dir.tar.gz" | tee "$dir.tar.gz.sha256"
+
+      - name: Debian package
+        run: |
+          root="deb/voiceos_${VERSION}_amd64"
+          mkdir -p "$root/DEBIAN" "$root/opt" "$root/usr/share/applications" \
+                   "$root/usr/share/icons/hicolor/256x256/apps" "$root/usr/bin"
+          cp -R stage/voiceos "$root/opt/voiceos"
+          cp packaging/linux/README.txt "$root/opt/voiceos/"
+          cp packaging/linux/voiceos.desktop "$root/usr/share/applications/"
+          cp packaging/linux/voiceos.png "$root/usr/share/icons/hicolor/256x256/apps/"
+          ln -s /opt/voiceos/voiceos "$root/usr/bin/voiceos"
+          install -m 755 packaging/linux/postinst packaging/linux/postrm "$root/DEBIAN/"
+          cat > "$root/DEBIAN/control" <<EOF
+          Package: voiceos
+          Version: ${VERSION}
+          Architecture: amd64
+          Maintainer: VoiceOS <noreply@users.noreply.github.com>
+          Depends: libc6 (>= 2.35), libasound2t64 | libasound2, libssl3t64 | libssl3, libgl1, libxkbcommon0, udev
+          Recommends: libwayland-client0, libxcursor1, libxrandr2, libxi6, policykit-1 | pkexec
+          Section: utils
+          Priority: optional
+          Description: Local voice dictation and a voice for your AI
+           Hold a key, speak, let go: the words appear where you type. Speech
+           recognition (whisper.cpp) and the voice (Kokoro) run on this computer.
+          EOF
+          sed -i 's/^          //' "$root/DEBIAN/control"
+          dpkg-deb --build --root-owner-group "$root"
+          mv "deb/voiceos_${VERSION}_amd64.deb" .
+          dpkg-deb --info "voiceos_${VERSION}_amd64.deb"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceOS-linux
+          path: |
+            VoiceOS-linux-x86_64.tar.gz
+            VoiceOS-linux-x86_64.tar.gz.sha256
+            voiceos_*_amd64.deb
+          if-no-files-found: error

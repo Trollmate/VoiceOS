@@ -1,0 +1,9 @@
+#!/bin/sh
+# Debian package: let the person at the machine use the dictation key.
+set -e
+if [ "$1" = "configure" ]; then
+    sh /opt/voiceos/grant-access.sh "${SUDO_USER:-}" || true
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q || true
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q /usr/share/icons/hicolor || true
+fi
+exit 0

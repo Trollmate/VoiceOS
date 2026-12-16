@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=VoiceOS
+Comment=Hold a key, speak, let go: your words appear where you type
+Exec=/opt/voiceos/voiceos
+Icon=voiceos
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=dictation;speech;voice;whisper;
+StartupWMClass=VoiceOS
