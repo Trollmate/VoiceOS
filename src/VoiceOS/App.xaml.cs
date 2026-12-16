@@ -60,6 +60,10 @@ public partial class App : Application
         // everything else starting up, and it runs at a lowered priority.
         Whisper.WhisperServer.Shared.Prewarm(TimeSpan.FromSeconds(3));
 
+        // The voice that reads AI replies aloud, if it is installed and on.
+        // Later still, and it loads its model only when first asked to speak.
+        Voice.VoiceService.Shared.Apply(TimeSpan.FromSeconds(5));
+
         Log.Write($"VoiceOS {Setup.Updater.CurrentVersion} started. Hotkey: {Settings.Current.Hotkey.Label()}");
 
         // Without a model nothing works, so a new install opens straight on the
@@ -163,6 +167,7 @@ public partial class App : Application
         _controller?.Dispose();
         _tray?.Dispose();
         Whisper.WhisperServer.Shared.Dispose();
+        Voice.VoiceService.Shared.Dispose();
         _instanceMutex?.Dispose();
         base.OnExit(e);
     }

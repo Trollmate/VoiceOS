@@ -5,6 +5,7 @@ using VoiceOS.Audio;
 using VoiceOS.Data;
 using VoiceOS.Overlay;
 using VoiceOS.Text;
+using VoiceOS.Voice;
 using VoiceOS.Whisper;
 using static VoiceOS.Interop.NativeMethods;
 
@@ -44,6 +45,11 @@ public sealed class DictationController : IDisposable
 
     public void StartListening()
     {
+        // The key always silences the voice first, so a reply being read out
+        // never ends up in the dictation. Returns at once; does nothing when
+        // the voice is not installed or switched off.
+        VoiceService.Shared.Stop();
+
         if (_busy || _recorder.IsRecording) return;
 
         // Capture the paste target now, while the user's app still has focus.
