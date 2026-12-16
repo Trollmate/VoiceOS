@@ -1,5 +1,6 @@
-# Tests every push; on a version tag (v1.2.3) also builds the Windows installer
-# and keeps it as the run's "installer" artifact.
+# Tests every push; on a version tag (v1.2.3) also builds the voice program
+# (voiceos-speak.exe, Rust) and the Windows installer, and keeps the installer
+# as the run's "installer" artifact.
 #
 # It deliberately does not publish. Putting a build in the public releases
 # repository stays a separate, deliberate step:
@@ -34,12 +35,45 @@ jobs:
           dotnet restore tests/VoiceOS.Tests --locked-mode
           dotnet test tests/VoiceOS.Tests --no-restore -c Release
 
+      # The voice that reads AI replies aloud is a Rust program, voiceos-speak,
+      # shared with the Linux build. Its source lives on the `linux` branch for
+      # now: move this ref to master once linux is merged. Same repository, so
+      # the job's own token can read it even though the repository is private.
+      - name: Voice source
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository }}
+          ref: linux
+          path: voice-src
+
+      # --locked builds exactly what Cargo.lock on that branch pins.
+      - name: Voice
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          rustup default stable
+          if ($LASTEXITCODE) { throw "rustup failed with exit code $LASTEXITCODE." }
+          cargo build --release --locked --manifest-path voice-src/speak/Cargo.toml
+          if ($LASTEXITCODE) { throw "cargo build failed with exit code $LASTEXITCODE." }
+
+          # Same check as the Linux build: the shipped program must carry
+          # nothing personal (the shared core has opt-in personal snippets).
+          $exe = "voice-src/speak/target/release/voiceos-speak.exe"
+          $text = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($exe))
+          $found = [regex]::Matches($text, '(?i)blocksberg|vfxjohannes|[a-z0-9._%-]+@(gmail|yahoo)\.com') |
+            ForEach-Object { $_.Value } | Sort-Object -Unique
+          if ($found) { throw "Personal strings found in ${exe}: $($found -join ', ')" }
+          Write-Host ("Built {0} ({1:N0} MB), no personal strings" -f $exe, ((Get-Item $exe).Length / 1MB))
+
       - name: Installer
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
           ./tools/setup.ps1 -Cpu -NoModel
+          # Into runtime\, where the installer picks up the whisper binaries too.
+          Copy-Item voice-src/speak/target/release/voiceos-speak.exe runtime/ -ErrorAction Stop
           ./tools/build-installer.ps1 -Version "${env:GITHUB_REF_NAME}".TrimStart('v')
 
       - uses: actions/upload-artifact@v4

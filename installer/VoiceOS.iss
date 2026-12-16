@@ -13,7 +13,9 @@
 ;  No speech model and no CUDA libraries are bundled: the app downloads the
 ;  model that suits the PC, and on NVIDIA PCs the CUDA build of whisper.cpp,
 ;  from their official sources. That keeps the installer, and every update,
-;  small, and it never redistributes NVIDIA's DLLs.
+;  small, and it never redistributes NVIDIA's DLLs. The same goes for the
+;  voice: voiceos-speak.exe ships here, its Kokoro model is downloaded on
+;  request.
 
 #define AppName        "VoiceOS"
 #define AppPublisher   "Trollmate"
@@ -89,8 +91,15 @@ Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 ;  whisper.cpp CPU binaries (tools\setup.ps1 -Cpu). Kept in runtime\ beside the
 ;  executable, which is where WhisperServer.RuntimeDirectory looks for them.
 ;  CUDA files are excluded even if a developer's runtime\ holds them.
-Source: "{#RuntimeDir}\*.exe"; DestDir: "{app}\runtime"; Flags: ignoreversion
+Source: "{#RuntimeDir}\*.exe"; DestDir: "{app}\runtime"; Excludes: "voiceos-speak.exe"; Flags: ignoreversion
 Source: "{#RuntimeDir}\*.dll"; DestDir: "{app}\runtime"; Excludes: "cublas*,cudart*,nvrtc*,nvblas*,ggml-cuda.dll"; Flags: ignoreversion
+
+;  The voice that reads AI replies aloud (Rust, built by the release workflow
+;  and copied into runtime\ first). Found the same way as whisper-server.exe.
+;  Its path ends up in Claude Code's settings once connected, so it must not
+;  move between versions. Skipped, not fatal, in a local build made without it.
+Source: "{#RuntimeDir}\voiceos-speak.exe"; DestDir: "{app}\runtime"; Flags: ignoreversion skipifsourcedoesntexist
+
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -123,15 +132,31 @@ const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   ApprovalKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
 
-{  whisper-server is a child process with no window, so CloseApplications does
-   not see it. If it is still holding the runtime DLLs the install fails on a
-   locked file, so it is stopped first. }
+{  whisper-server and voiceos-speak are child processes with no window, so
+   CloseApplications does not see them. If one is still holding its files the
+   install fails on a locked file, so both are stopped first. The voice also
+   ends by itself once the app is gone; this covers the moment in between. }
 procedure StopWhisperServer;
 var
   ResultCode: Integer;
 begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM whisper-server.exe',
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM voiceos-speak.exe',
+       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+{  A connected Claude Code would otherwise keep calling a program that is no
+   longer there after every reply. Removes only VoiceOS's own entry from its
+   settings, and does nothing if it was never connected. }
+procedure DisconnectClaudeCode;
+var
+  ResultCode: Integer;
+  Speak: String;
+begin
+  Speak := ExpandConstant('{app}\runtime\voiceos-speak.exe');
+  if FileExists(Speak) then
+    Exec(Speak, 'disconnect-claude', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -151,7 +176,10 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
+  begin
     StopWhisperServer;
+    DisconnectClaudeCode;
+  end;
 
   if CurUninstallStep = usPostUninstall then
   begin

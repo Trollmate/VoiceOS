@@ -110,6 +110,14 @@ if (-not (Test-Path (Join-Path $root 'runtime\whisper-server.exe'))) {
     throw 'runtime\whisper-server.exe is missing. Run tools\setup.ps1 -Cpu -NoModel first.'
 }
 
+# The voice is built from Rust (speak\ on the linux branch). Without it the
+# installer still works, it just cannot read replies aloud, so this warns
+# rather than stops: the release workflow builds it and copies it in first.
+if (-not (Test-Path (Join-Path $root 'runtime\voiceos-speak.exe'))) {
+    Write-Warning ('runtime\voiceos-speak.exe is missing, so this installer has no voice. Build it with ' +
+                   '"cargo build --release" in speak\ and copy it into runtime\.')
+}
+
 Write-Host "`nCompiling installer..." -ForegroundColor Cyan
 Write-Host "  $iscc $($arguments -join ' ')" -ForegroundColor DarkGray
 & $iscc @arguments
